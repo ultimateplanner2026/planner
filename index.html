@@ -7134,7 +7134,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-11-28 12:56</span>
+    <span id="buildStamp">build 2026-11-28 14:34</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -10541,13 +10541,60 @@ window.renderHabits = function () {
        Only the top-most survivor is stashed, and only when nothing is stashed
        already, so a third dialog can never bury the stash and leak a hidden
        editor onto the screen later. */
+    /* ============================================================== CARD 117
+       Operator 2026-11-28: "it still looks like it blinks, i think because
+       when I click delte within the task it closes and open the delete
+       window, the task window shouldn't close."
+
+       THEY WERE RIGHT AND MY CHECK WAS ASKING THE WRONG QUESTION. Card 114's
+       check asserted the editor was never DETACHED - but card 114's whole
+       mechanism is display:none, and a hidden node IS attached, so that check
+       could never see a disappearance. Sampling what is actually PAINTED,
+       every 16ms, on build 2026-11-28 12:56:
+
+           t=2394   display:none          <- the editor VANISHES
+           ...                            <- 1561 ms off screen
+           t=3937   display:flex opacity:0
+           t=3955   opacity 0.19  565x783 <- and FADES BACK IN,
+           t=4082   opacity 1     575x796    re-running its open animation
+
+       So it hid for a second and a half and then replayed `fadeIn` +
+       `modalIn` on the way back. That is the blink.
+
+       THE FIX IS WHAT THEY ASKED FOR: the editor does not move at all. The
+       confirm is a child dialog and simply sits ON TOP of it - backdrops are
+       siblings, so a later one paints over an earlier one with no z-index
+       work needed.
+
+       The rule that started all this ("one dialog at a time") existed to stop
+       edits landing in whichever window was underneath. That danger is
+       handled directly instead: the covered dialog is marked inert - its
+       pointer events are off and its fields cannot be tabbed into - so it is
+       visible but untouchable until the confirm closes. Nothing is hidden,
+       nothing is destroyed, nothing re-animates.
+
+       Anything that is NOT the Edit window still gets removed, exactly as
+       before - two stacked confirms was never wanted. */
     var open = document.querySelectorAll('#modalHost .modal-backdrop');
     for (var oi = 0; oi < open.length; oi++) {
       var prev = open[oi];
-      if (!window.__modalStash && oi === open.length - 1 &&
-          /Edit Activity/i.test(prev.textContent || '')) {
-        prev.style.display = 'none';
-        window.__modalStash = prev;
+      var isEditor = /Edit Activity/i.test(prev.textContent || '');
+      if (isEditor && oi === open.length - 1 && !prev.hasAttribute('data-covered')) {
+        /* keep it on screen, make it inert */
+        prev.setAttribute('data-covered', '1');
+        prev.style.pointerEvents = 'none';
+        var ff = prev.querySelectorAll(
+          'input,textarea,select,button,[contenteditable],[tabindex]');
+        for (var fi = 0; fi < ff.length; fi++) {
+          /* remember what the field had, so restoring cannot invent one */
+          if (!ff[fi].hasAttribute('data-ti0')) {
+            ff[fi].setAttribute('data-ti0',
+              ff[fi].hasAttribute('tabindex') ? ff[fi].getAttribute('tabindex') : '');
+          }
+          ff[fi].setAttribute('tabindex', '-1');
+        }
+        if (!window.__modalCovered) window.__modalCovered = [];
+        window.__modalCovered.push(prev);
       } else {
         prev.remove();
       }
@@ -10611,21 +10658,34 @@ window.renderHabits = function () {
       // It never actually removed itself from the page. Every dialog in the app
       // stayed on screen after Save/Cancel/Escape because of this one omission.
       if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
-      /* CARD 114: put the stashed Edit window back, IN PLACE - the same node,
-         so its scroll position and every field survive and nothing re-renders.
+      /* CARD 117: the covered Edit window was never hidden, so there is
+         nothing to un-hide and nothing re-animates - it only has to become
+         usable again. Restore each field's ORIGINAL tabindex (recorded when
+         it was covered) rather than stripping the attribute, or a field that
+         legitimately had tabindex="0" would silently lose it.
 
-         Guards, each measured rather than assumed:
-          - only when THIS dialog is the one that stashed it (a dialog opened
-            later and closed first must not restore someone else's stash),
-          - only if the stashed node is still in the document; if the editor
-            was dismissed while the confirm was up, the stash is dropped. */
-      if (window.__modalStash && backdrop !== window.__modalStash) {
-        var st = window.__modalStash;
-        window.__modalStash = null;
-        /* still attached -> show it again. Detached means something removed it
-           while the confirm was up, and a node off the document cannot be
-           restored by un-hiding it - drop it rather than pretend. */
-        if (st.parentNode) st.style.display = '';
+         Guards:
+          - only dialogs still attached (one dismissed while the confirm was
+            up is simply dropped),
+          - never the dialog that is closing,
+          - the list is cleared either way, so a stale entry can never
+            re-enable something later. */
+      if (window.__modalCovered && window.__modalCovered.length) {
+        var list = window.__modalCovered;
+        window.__modalCovered = [];
+        for (var ci = 0; ci < list.length; ci++) {
+          var cv = list[ci];
+          if (!cv || cv === backdrop || !cv.parentNode) continue;
+          cv.removeAttribute('data-covered');
+          cv.style.pointerEvents = '';
+          var cf = cv.querySelectorAll('[data-ti0]');
+          for (var cj = 0; cj < cf.length; cj++) {
+            var prev0 = cf[cj].getAttribute('data-ti0');
+            if (prev0 === '') cf[cj].removeAttribute('tabindex');
+            else cf[cj].setAttribute('tabindex', prev0);
+            cf[cj].removeAttribute('data-ti0');
+          }
+        }
       }
     }
 
@@ -16617,6 +16677,10 @@ function surfaceArrivals() {
       var host = null;
       for (var k = all.length - 1; k >= 0; k--) {
         if (all[k].style.display === 'none') continue;   /* a stashed dialog */
+        /* CARD 117: a COVERED editor is still visible, but it is not the
+           dialog that was just opened - sizing it would shrink the editor
+           all over again (card 115). Skip it the same way. */
+        if (all[k].hasAttribute('data-covered')) continue;
         host = all[k]; break;                            /* the newest visible */
       }
       var m = host ? host.querySelector('.modal') : null;
