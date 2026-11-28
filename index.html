@@ -7134,7 +7134,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-11-28 11:36</span>
+    <span id="buildStamp">build 2026-11-28 12:56</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -47161,9 +47161,45 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   }
 
   /* --- put the gear in the header, replacing the lone chip --- */
+  /* ================================================================ CARD 116
+     Operator 2026-11-28: "the feature to save new subtask written inside the
+     edit task section is not working".
+
+     MEASURED on build 2026-11-28 11:36, with an editor stashed (cards 114/115
+     keep one hidden behind a confirm) and a second editor opened over it:
+
+         dialog 0  display:none   plus:1   subtask field:1   <- INVISIBLE
+         dialog 1  display:flex   plus:0   subtask field:1   <- what you see
+
+     The visible editor had NO "+" button at all, and the only one on the page
+     belonged to the hidden dialog. The handler's document-wide input search
+     then picked  idx:14  w:0  inHidden:true  - the invisible field. Typing
+     went somewhere off screen.
+
+     ROOT CAUSE: this took document.querySelector('.ea-subhead') - the FIRST
+     header in the document. That was correct only while one Edit window could
+     exist. With a hidden one still attached it mounts the gear and the "+"
+     into the INVISIBLE dialog, and the guard below ("already has a gear")
+     then makes every later tick return early, so the visible window never
+     gets them.
+
+     Same class as card 115: a document-wide query that assumed one dialog.
+     Fix it the same way - ask the VISIBLE dialog for its header. */
+  function visibleSubhead() {
+    var heads = document.querySelectorAll('.ea-subhead');
+    for (var h = heads.length - 1; h >= 0; h--) {
+      var bd = heads[h].closest ? heads[h].closest('.modal-backdrop') : null;
+      if (bd && getComputedStyle(bd).display === 'none') continue;
+      if (heads[h].getBoundingClientRect().width < 1) continue;
+      return heads[h];
+    }
+    return null;
+  }
+  window.__eaVisibleSubhead = visibleSubhead;
+
   function mount() {
     css();
-    var head = document.querySelector('.ea-subhead');
+    var head = visibleSubhead();
     if (!head || head.querySelector('.ea-subgear')) return;
     /* 2026-10-30: the app REBUILDS this chip on every redraw and paintChip() rewrites
        its style.display, so hiding it once lost the race - it reappeared beside the
@@ -47204,9 +47240,29 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       + 'stroke-width="2" stroke-linecap="round"/></svg><span>New subtask</span>';
     add.onclick = function (e) {
       e.preventDefault(); e.stopPropagation();
-      var inp = null, all = document.querySelectorAll('input');
-      for (var k = 0; k < all.length; k++) {
-        if (/subtask/i.test(all[k].placeholder || '')) { inp = all[k]; break; }
+      /* CARD 116, second half. Even mounted in the right window, this searched
+         the WHOLE document for the first /subtask/ input and took it - which
+         with a stashed editor present is the hidden one, width 0. Ask this
+         button's own dialog first; fall back to a document search that skips
+         anything hidden or zero-width, so neither route can reach a field the
+         operator cannot see. */
+      var inp = null;
+      var mine = add.closest ? add.closest('.modal-backdrop') : null;
+      if (mine) {
+        var local = mine.querySelectorAll('input');
+        for (var j = 0; j < local.length; j++) {
+          if (/subtask/i.test(local[j].placeholder || '')) { inp = local[j]; break; }
+        }
+      }
+      if (!inp) {
+        var all = document.querySelectorAll('input');
+        for (var k = 0; k < all.length; k++) {
+          if (!/subtask/i.test(all[k].placeholder || '')) continue;
+          if (all[k].getBoundingClientRect().width < 1) continue;
+          var bd = all[k].closest ? all[k].closest('.modal-backdrop') : null;
+          if (bd && getComputedStyle(bd).display === 'none') continue;
+          inp = all[k]; break;
+        }
       }
       if (!inp) return;
       try { inp.scrollIntoView({block: 'center'}); } catch (_) {}
@@ -47231,7 +47287,10 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
      mount tick already runs; make it re-apply so the list can never drift from the
      switches - measured: after Expand all, a finished subtask reappeared and stayed. */
   var tick = setInterval(function () {
-    if (document.querySelector('.ea-subhead')) { mount(); apply(); }
+    /* CARD 116: the VISIBLE editor's header, not whichever is first in the
+       document - a stashed dialog must never satisfy this test, or the tick
+       keeps "working" against a window nobody can see. */
+    if (visibleSubhead()) { mount(); apply(); }
     else closeMenu();
   }, 300);
   window.__card3Stop = function () { clearInterval(tick); };
