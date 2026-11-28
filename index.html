@@ -7134,7 +7134,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-11-28 10:26</span>
+    <span id="buildStamp">build 2026-11-28 11:36</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -16585,9 +16585,41 @@ function surfaceArrivals() {
 /* ===== m79 ===== */
 (function () {
 
+  /* ================================================================ CARD 115
+     Operator 2026-11-28, on the card-114 build: "when I comes back the task
+     size is a midget."
+
+     MEASURED at 430px wide, same DOM node throughout:
+
+         before the confirm   modal 300x780   .modal-body flex: 1 1 0%
+         after the delete     modal 300x380   .modal-body flex: 1 1 auto
+
+     The editor was not re-rendered and nothing capped it - maxHeight stayed
+     780px. It SHRANK TO ITS CONTENT because .modal-body's flex-basis went
+     from 0% to auto, and its height is exactly the 380px this function sets.
+
+     ROOT CAUSE, and it is mine from card 114. pinDialog() sizes the CONFIRM
+     box that was just opened, but it reached for it with
+     `querySelector('#modalHost .modal')` - the FIRST modal in the host.
+     That was only ever correct because showModal used to REMOVE the editor,
+     leaving the confirm as the only modal. Card 114 keeps the editor
+     underneath (hidden), so "the first modal" became the EDITOR, and these
+     five lines were applied to the wrong dialog.
+
+     showModal appends, so the dialog just opened is always the LAST one.
+     Ask for that, and - belt and braces - never touch a dialog that is
+     hidden, because a hidden dialog is by definition not the one just
+     opened. Either guard alone fixes it; both together mean a future change
+     to dialog stacking cannot quietly re-break it. */
   function pinDialog() {
     setTimeout(function () {
-      var m = document.querySelector('#modalHost .modal');
+      var all = document.querySelectorAll('#modalHost .modal-backdrop');
+      var host = null;
+      for (var k = all.length - 1; k >= 0; k--) {
+        if (all[k].style.display === 'none') continue;   /* a stashed dialog */
+        host = all[k]; break;                            /* the newest visible */
+      }
+      var m = host ? host.querySelector('.modal') : null;
       if (!m) return;
       m.style.width = '460px';
       m.style.maxWidth = '460px';
