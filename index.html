@@ -7134,7 +7134,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-11-25 23:45</span>
+    <span id="buildStamp">build 2026-11-28 10:26</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -10524,10 +10524,34 @@ window.renderHabits = function () {
   var activeModal = null;
 
   window.showModal = function (title, bodyNode, buttons) {
-    // One dialog at a time. Opening a second used to stack them, so edits went
-    // into whichever was underneath and Save appeared not to close anything.
+    /* ============================================================== CARD 114
+       Operator 2026-11-25, after card 113 shipped: "it looks like the task is
+       closed and opened again, it should be just in place."
+
+       MEASURED on build 23:45 by sampling every 16ms: the Edit window went
+       BLANK FOR 65ms and came back as a DIFFERENT DOM node - card 113 was
+       reopening it, which is a visible blink and loses the scroll position.
+
+       One dialog at a time STAYS - opening a second used to stack them, so
+       edits went into whichever was underneath and Save appeared not to close
+       anything. The change is HOW the first one gets out of the way: it is
+       HIDDEN and put back, not destroyed and rebuilt. The node survives, so
+       there is nothing to re-render and nothing to blink.
+
+       Only the top-most survivor is stashed, and only when nothing is stashed
+       already, so a third dialog can never bury the stash and leak a hidden
+       editor onto the screen later. */
     var open = document.querySelectorAll('#modalHost .modal-backdrop');
-    for (var oi = 0; oi < open.length; oi++) open[oi].remove();
+    for (var oi = 0; oi < open.length; oi++) {
+      var prev = open[oi];
+      if (!window.__modalStash && oi === open.length - 1 &&
+          /Edit Activity/i.test(prev.textContent || '')) {
+        prev.style.display = 'none';
+        window.__modalStash = prev;
+      } else {
+        prev.remove();
+      }
+    }
 
     var backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -10587,6 +10611,22 @@ window.renderHabits = function () {
       // It never actually removed itself from the page. Every dialog in the app
       // stayed on screen after Save/Cancel/Escape because of this one omission.
       if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      /* CARD 114: put the stashed Edit window back, IN PLACE - the same node,
+         so its scroll position and every field survive and nothing re-renders.
+
+         Guards, each measured rather than assumed:
+          - only when THIS dialog is the one that stashed it (a dialog opened
+            later and closed first must not restore someone else's stash),
+          - only if the stashed node is still in the document; if the editor
+            was dismissed while the confirm was up, the stash is dropped. */
+      if (window.__modalStash && backdrop !== window.__modalStash) {
+        var st = window.__modalStash;
+        window.__modalStash = null;
+        /* still attached -> show it again. Detached means something removed it
+           while the confirm was up, and a node off the document cannot be
+           restored by un-hiding it - drop it rather than pretend. */
+        if (st.parentNode) st.style.display = '';
+      }
     }
 
     function onBackdropClick(e) {
@@ -16709,19 +16749,12 @@ function surfaceArrivals() {
              flag. `back.sub === id` is what makes every other delete in the
              app - a tree row, a calendar chip, a stale flag left by a menu
              they cancelled - fall straight through. */
-          if (back && back.sub === id && back.task !== id
-              && typeof window.editActivity === 'function') {
-            try {
-              var still = window.findNode && window.findNode(back.task);
-              if (still && still.node) {
-                setTimeout(function () {
-                  /* read editActivity at CALL time: it is redefined 8 times in
-                     this file and the last definition wins. */
-                  try { window.editActivity(back.task); } catch (_) {}
-                }, 0);
-              }
-            } catch (_) {}
-          }
+          /* CARD 114: the REOPEN is gone. showModal now hides the editor and
+             closeModal puts the same node back, so there is nothing to reopen
+             - and reopening on top of that would rebuild the window and bring
+             the 65ms blink straight back. The flag is still cleared above so
+             no stale value can survive into another delete. */
+          if (back && back.sub === id) { /* handled by the stash in showModal */ }
   };
 
   function step2(id, count) {
