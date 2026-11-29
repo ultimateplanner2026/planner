@@ -7134,7 +7134,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-11-28 14:34</span>
+    <span id="buildStamp">build 2026-11-28 22:41</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -47178,17 +47178,65 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
        to .ea-body left the menu outside the window. */
     var dlg = gear.closest('.modal') || document.querySelector('.modal')
               || gear.closest('.ea-body');
-    var db = dlg && dlg.getBoundingClientRect();
-    var r = gear.getBoundingClientRect();
-    var left = r.right - 230, top = r.bottom + 6;
-    if (db) {
-      var mh = m.getBoundingClientRect().height || 250;
-      if (left < db.left + 10) left = db.left + 10;
-      if (left + 230 > db.right - 10) left = db.right - 240;
-      if (top + mh > db.bottom - 10) top = Math.max(db.top + 10, db.bottom - 10 - mh);
+
+    /* ============================================================== CARD 118
+       operator 2026-11-28, with a screenshot: "the drop down goes all the way
+       down past the box of the task. It cannot do that. It has to be lifted up
+       within the box."
+
+       MEASURED (tests/probe_menu_overflow.py, then probe_menu_overflow9.py) on
+       the live build at 560x820, 520x561, 390x844 and 1440x900:
+
+           8 lines (today)   overhang -10px   clamp held at every size
+           9 lines           overhang +25px   clamp failed at every size
+
+       So the clamp below is correct ARITHMETIC run at the WRONG MOMENT. It
+       measures the menu's height ONCE, in the same tick the menu is built, and
+       never looks again. Any line added afterwards - the Snooze line, a count
+       appearing, a longer label wrapping - makes the menu taller than the
+       height it was positioned for, and the extra hangs out of the bottom.
+       `repositionWouldFix` was true at all four sizes, so nothing about the
+       geometry is impossible; only the timing was wrong.
+
+       The fix is to make placement a FUNCTION that can run again, and to run
+       it whenever the menu's size actually changes. ResizeObserver is the
+       honest trigger: it fires on the real rendered box, so it cannot
+       disagree with what is on screen the way a re-measure on a timer can.
+       A rAF pass covers the first paint for browsers that batch the initial
+       observation, and the one-line guard stops the observer from looping on
+       its own repositioning.
+
+       Note the clamp keeps `Math.max(db.top + 10, ...)`: if a menu is ever
+       genuinely taller than the dialog, it pins to the top and the dialog's
+       own overflow decides - it never pushes the top off screen to chase the
+       bottom. */
+    function place() {
+      if (!m.parentNode) return;
+      var db = dlg && dlg.getBoundingClientRect();
+      var r = gear.getBoundingClientRect();
+      var left = r.right - 230, top = r.bottom + 6;
+      if (db) {
+        /* read the height NOW, not at build time - this is the whole fix */
+        var mh = m.getBoundingClientRect().height || 250;
+        if (left < db.left + 10) left = db.left + 10;
+        if (left + 230 > db.right - 10) left = db.right - 240;
+        if (top + mh > db.bottom - 10) top = Math.max(db.top + 10, db.bottom - 10 - mh);
+      }
+      var L = Math.round(left) + 'px', T = Math.round(top) + 'px';
+      /* only write when it actually moves, so the observer cannot loop */
+      if (m.style.left !== L) m.style.left = L;
+      if (m.style.top !== T) m.style.top = T;
     }
-    m.style.left = Math.round(left) + 'px';
-    m.style.top = Math.round(top) + 'px';
+    place();
+    m.__place = place;
+    if (window.requestAnimationFrame) window.requestAnimationFrame(place);
+    if (window.ResizeObserver) {
+      try {
+        var ro = new ResizeObserver(function () { place(); });
+        ro.observe(m);
+        m.__ro = ro;
+      } catch (e) { /* never cost them the menu over a reposition */ }
+    }
     window.__eaMenuEl = m;
     setTimeout(function () {
       document.addEventListener('click', onDoc, true);
@@ -47200,6 +47248,11 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   }
   function closeMenu() {
     var m = window.__eaMenuEl;
+    /* CARD 118: the menu now carries a ResizeObserver that keeps it inside the
+       dialog. Removing the node does NOT disconnect an observer, so without
+       this every open/close would leave one behind watching a detached
+       element - a slow leak on a menu that opens many times a session. */
+    if (m && m.__ro) { try { m.__ro.disconnect(); } catch (e) {} m.__ro = null; }
     if (m && m.parentNode) m.parentNode.removeChild(m);
     window.__eaMenuEl = null;
     document.removeEventListener('click', onDoc, true);
