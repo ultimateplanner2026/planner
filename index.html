@@ -2647,6 +2647,31 @@ aside#treePane { overflow-y: auto; }
   padding-top: 10px;
 }
 .ea-subs { display: flex; flex-direction: column; gap: 6px; }
+/* ==================================================================== CARD 118
+   The Snooze panel. Uses the app's own variables rather than literal colours,
+   so it follows the theme the way every other surface here does. It sits in
+   the flow (no position/float), which is what keeps it inside the window. */
+.ea-snoozepanel { background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px 13px; margin: 10px 0; }
+.ea-snoozehead { font-size: 13px; font-weight: 600; color: var(--text); }
+.ea-snoozesub { font-size: 11px; color: var(--muted, #9aa0aa); margin-top: 3px; }
+.ea-snoozechips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 11px; }
+.ea-snoozechip { background: var(--surface); border: 1px solid var(--border);
+  border-radius: 999px; padding: 6px 12px; font-size: 12px; color: var(--text);
+  cursor: pointer; }
+.ea-snoozechip:hover { border-color: var(--accent, #2f6fed); }
+.ea-snoozedial { display: flex; gap: 8px; align-items: center; margin-top: 11px;
+  flex-wrap: wrap; }
+.ea-snoozetime { background: var(--surface); border: 1px solid var(--border);
+  border-radius: 7px; padding: 7px 10px; font-size: 14px; color: var(--text); }
+.ea-snoozego { background: var(--accent, #2f6fed);
+  border: 1px solid var(--accent, #2f6fed); border-radius: 7px;
+  padding: 7px 15px; font-size: 12.5px; color: #fff; cursor: pointer;
+  margin-left: auto; }
+/* the sleeping marker on a row, shown when Show future tasks reveals it */
+.ea-subrow.is-snoozed { opacity: .5; }
+.ea-snoozetag { margin-left: auto; font-size: 11px; color: var(--muted, #9aa0aa);
+  white-space: nowrap; }
 .ea-sublist { display: flex; flex-direction: column; gap: 4px; }
 .ea-subitem {
   font-size: 13px; padding: 6px 12px; background: var(--surface-2);
@@ -7134,7 +7159,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-11-28 22:41</span>
+    <span id="buildStamp">build 2026-11-28 23:46</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -14254,6 +14279,12 @@ function surfaceArrivals() {
       drawSubs();
     };
     window.__eaRedrawSubs = function () { drawSubs(); };
+    /* CARD 118: the gear menu is built in a different module and needs to know
+       WHICH task is open to snooze it. `id` is a closure local here, exactly
+       like showFuture/drawSubs above, so it is published the same proven way
+       rather than re-derived from the DOM (which is how card 116's "+" came to
+       act on the wrong window). Rebound every time the editor opens. */
+    window.__eaOpenNodeId = id;
 
     subWrap.appendChild(subHead);
     var list = document.createElement('div');
@@ -14328,11 +14359,31 @@ function surfaceArrivals() {
         /* hidden unless they ask - the chip beside the SUBTASKS heading */
         if (depth === 0 && !showFuture && kids[j] && kids[j].date
             && window.todayISO && String(kids[j].date) > window.todayISO()) continue;
+        /* ============================================================ CARD 118
+           operator 2026-11-28: "snooze items should be able to be visible with
+           show future tasks."
+
+           A snoozed subtask hides exactly the way a future-dated one does, and
+           the SAME switch brings it back - not a second control. That is why
+           this sits on the line above rather than anywhere else: one filter,
+           one lever, so the two can never disagree.
+
+           Deliberately NOT applied at depth > 0: the line above does not hide
+           nested future rows either, and making snooze stricter than the rule
+           it copies would be me inventing behaviour they did not ask for. */
+        if (depth === 0 && !showFuture && window.__snoozeActive
+            && window.__snoozeActive(kids[j])) continue;
         (function (child, idx) {
           var rowEl = document.createElement('div');
           rowEl.className = 'ea-subitem ea-subrow'
                           + (depth ? ' ea-subdeep' : '')
-                          + (child.priority === 'high' ? ' high' : '');
+                          + (child.priority === 'high' ? ' high' : '')
+                          /* CARD 118: a snoozed row only appears at all when
+                             Show future tasks is on; when it does it is faded
+                             and says when it comes back, so a revealed row is
+                             never mistaken for a live one. */
+                          + ((window.__snoozeActive && window.__snoozeActive(child))
+                             ? ' is-snoozed' : '');
           if (depth) rowEl.style.marginLeft = (depth * 22) + 'px';
           rowEl.dataset.subDepth = String(depth);
           rowEl.setAttribute('draggable', 'true');
@@ -14816,6 +14867,17 @@ function surfaceArrivals() {
             if (window.renderAll) window.renderAll();
             drawSubs();
           });
+
+          /* CARD 118: say when it comes back. Added last so it lands at the
+             end of the row, and only when the row is actually snoozed - an
+             empty tag on every row would shift the layout of all of them. */
+          if (window.__snoozeActive && window.__snoozeActive(child)) {
+            var ztag = document.createElement('span');
+            ztag.className = 'ea-snoozetag';
+            ztag.textContent = 'back ' +
+              (window.__snoozeLabel ? window.__snoozeLabel(child) : '');
+            rowEl.appendChild(ztag);
+          }
 
           list.appendChild(rowEl);
 
@@ -46942,6 +47004,100 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   window.__eaSubApply = apply;
 
   /* --- the menu, built from the tree's own classes --- */
+  /* ================================================================= CARD 118
+     The SNOOZE panel. Operator: "the dropdown has to be within the task window
+     not outside" and "it needs to be able to be inside the box, not below the
+     task window".
+
+     SO IT IS NOT A FLOATING LAYER AT ALL. It is inserted into the flow as a
+     child of .ea - the editor's own content column - so it pushes the rows
+     below it down and the window scrolls to it. A fixed/absolute panel is what
+     produced the complaint in the first place.
+
+     MEASURED before choosing that parent: .ea-subs is `max-height:190px;
+     overflow-y:auto`, rendering 127px tall, so a ~190px panel placed in there
+     would be trapped in a scroller shorter than itself. .ea is overflow
+     visible and .modal-body scrolls. The parent is the measurement, not a
+     guess. */
+  function closeSnoozePanel() {
+    var old = document.getElementById('eaSnoozePanel');
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+  }
+  function openSnoozePanel(id) {
+    closeSnoozePanel();
+    if (!id) return;
+    /* the VISIBLE editor's subtask header - the same rule card 116 had to
+       learn: never take the first match, a covered dialog still has one. */
+    var head = (window.__eaVisibleSubhead && window.__eaVisibleSubhead()) ||
+               document.querySelector('#modalHost .ea-subhead');
+    if (!head) return;
+    var subsBlock = head.parentNode;
+    var ea = subsBlock && subsBlock.closest ? subsBlock.closest('.ea') : null;
+    if (!ea) return;
+
+    var pan = document.createElement('div');
+    pan.id = 'eaSnoozePanel';
+    pan.className = 'ea-snoozepanel';
+
+    var h = document.createElement('div');
+    h.className = 'ea-snoozehead';
+    h.textContent = 'Snooze until';
+    pan.appendChild(h);
+
+    var sub = document.createElement('div');
+    sub.className = 'ea-snoozesub';
+    sub.textContent = 'it leaves the list and comes back on its own, today';
+    pan.appendChild(sub);
+
+    var chips = document.createElement('div');
+    chips.className = 'ea-snoozechips';
+    pan.appendChild(chips);
+
+    var row = document.createElement('div');
+    row.className = 'ea-snoozedial';
+    pan.appendChild(row);
+
+    /* the time picker: the app's own <input type=time>, not a hand-rolled dial.
+       Reusing the control the rest of the planner uses means the keyboard, the
+       locale and the phone picker all behave as they already do. */
+    var tin = document.createElement('input');
+    tin.type = 'time';
+    tin.className = 'ea-snoozetime';
+    row.appendChild(tin);
+
+    var go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'ea-snoozego';
+    go.textContent = 'Snooze';
+    row.appendChild(go);
+
+    function commit(hhmm) {
+      if (!hhmm) return;
+      if (window.__snoozeSet) window.__snoozeSet(id, hhmm);
+      closeSnoozePanel();
+      if (window.__eaRedrawSubs) window.__eaRedrawSubs();
+      if (window.renderAll) window.renderAll();
+    }
+    function chip(label, hhmm) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'ea-snoozechip';
+      b.textContent = label;
+      b.onclick = function () { commit(hhmm); };
+      chips.appendChild(b);
+      return b;
+    }
+    var plus = window.__snoozePlusHours || function () { return '23:59'; };
+    chip('1 hr', plus(1));
+    chip('3 hrs', plus(3));
+    chip('Rest of today', '23:59');
+    tin.value = plus(1);
+    go.onclick = function () { commit(tin.value); };
+
+    ea.insertBefore(pan, subsBlock.nextSibling);
+    if (pan.scrollIntoView) pan.scrollIntoView({block: 'nearest'});
+  }
+  window.__eaOpenSnoozePanel = openSnoozePanel;
+
   function openMenu(gear) {
     closeMenu();
     var m = document.createElement('div');
@@ -47028,6 +47184,30 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     });
     /* the tree dims this line when there is nothing missed; so does this one */
     if (missedItem && over === 0 && !S.missed) missedItem.disabled = true;
+
+    /* ================================================================ CARD 118
+       SNOOZE, the menu line. Opens a panel INSIDE the task window (see
+       openSnoozePanel) rather than a second floating layer - the operator's
+       words: "the pop-up when we click on the setting, it needs to be able to
+       be inside the box, not below the task window".
+
+       The line reads the CURRENT task's state so one line does both jobs:
+       "Snooze..." when awake, "Wake it now" when asleep. A second line that
+       only sometimes applies would be one more thing to find. */
+    var snoozeItem = (function () {
+      var id = (window.__eaOpenNodeId || null);
+      var f = id && window.findNode ? window.findNode(id) : null;
+      var n = f && f.node;
+      var asleep = !!(n && window.__snoozeActive && window.__snoozeActive(n));
+      if (asleep) {
+        return item('Wake it now', {}, function () {
+          if (window.__snoozeClear) window.__snoozeClear(id);
+          if (window.__eaRedrawSubs) window.__eaRedrawSubs();
+          if (window.renderAll) window.renderAll();
+        });
+      }
+      return item('Snooze…', {}, function () { openSnoozePanel(id); });
+    })();
     /* CARD 52 WORDING, operator 2026-11-05: "i want the wording to be show future
        tasks instead of subtasks, and same thing in show completed tasks". */
     /* CARD 90 keeps a handle on this line so the reorder at the end of the menu
@@ -47162,7 +47342,10 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
        the same reasoning as the tree menu above. */
     (function () {
       try {
-        var order = [focusItem, futItem, hrItem_, doneItem, missedItem,
+        /* CARD 118: "it should be right before mist [Missed]" - placed by
+           IDENTITY in this list, the same way every other line here is
+           ordered, so it cannot drift if the labels ever change. */
+        var order = [focusItem, futItem, hrItem_, doneItem, snoozeItem, missedItem,
                      sep, expItem, conItem];
         for (var i = 0; i < order.length; i++) {
           if (order[i] && order[i].parentNode === m) m.appendChild(order[i]);
@@ -47787,6 +47970,101 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
         else tabs[t].classList.remove('on');
       }
     } catch (e) {}
+  };
+})();
+</script>
+<script>
+/* ================================================================= CARD 118
+   SNOOZE - hide a task for a few hours and let it come back on its own.
+
+   Operator 2026-11-28:
+     "I want to have a button inside the edit task, in the setting there i want
+      to add a button that says hide task for X time or until, what time"
+     "its more like for the day. only"
+     "hide until a specific hour time or hide for X hours ... keep it simple as
+      hide until a time."
+     "I rather have the word as snooze"
+     "it should be right before mist [Missed]"
+     "the pop-up when we click on the setting, it needs to be able to be inside
+      the box, not below the task window"
+     "snooze items should be able to be visible with show future tasks"
+
+   THE DAY-ONLY RULE, which is theirs, not mine: "its more like for the day.
+   only". So a snooze is stored as a DATE plus a TIME, and it expires when
+   EITHER the time passes OR the date rolls over. A task snoozed at 11pm until
+   3:00 is awake again at midnight - it never silently carries into tomorrow.
+   That is the whole reason the stored value is {d, t} and not a timestamp.
+
+   Storage: node.snooze = {d:'YYYY-MM-DD', t:'HH:MM'}. A plain object on the
+   node, so the existing per-node merge carries it between devices with no new
+   sync code - the same shape `repeat` and `reminders` already use.
+
+   Nothing here hides a task from the CALENDAR or stops an ALARM: they said the
+   point is "so I don't see it" in the list. Narrower is the honest default and
+   is easy to widen if they ask. */
+(function () {
+  /* LOCAL date, never toISOString(). MEASURED 2026-11-28 23:34 in UTC-5:
+       window.todayISO()            -> 2026-11-28   (the app's local date)
+       new Date().toISOString()     -> 2026-11-29   (already tomorrow in UTC)
+     Mixing the two made a snooze stamped "today" compare against tomorrow's
+     date, so every evening snooze looked stale (or, the other way round, a
+     yesterday snooze looked live - which is how the day-only check caught
+     this). Everything below is local time, consistently. */
+  function localDay(d) {
+    return d.getFullYear() + '-' +
+           ('0' + (d.getMonth() + 1)).slice(-2) + '-' +
+           ('0' + d.getDate()).slice(-2);
+  }
+  function todayStr() {
+    return (window.todayISO ? window.todayISO() : localDay(new Date()));
+  }
+  function nowHM() {
+    var d = new Date();
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  /* is this node asleep RIGHT NOW? */
+  function active(n) {
+    if (!n || !n.snooze || !n.snooze.d || !n.snooze.t) return false;
+    var today = todayStr();
+    if (String(n.snooze.d) !== today) return false;   /* day-only: expired */
+    return nowHM() < String(n.snooze.t);              /* still before the hour */
+  }
+  window.__snoozeActive = active;
+  window.__snoozeLabel = function (n) {
+    if (!active(n)) return '';
+    var hm = String(n.snooze.t).split(':');
+    var h = parseInt(hm[0], 10), m = hm[1] || '00';
+    var ap = h >= 12 ? 'PM' : 'AM';
+    var h12 = (h % 12) || 12;
+    return h12 + ':' + m + ' ' + ap;
+  };
+  window.__snoozeSet = function (id, hhmm) {
+    var f = window.findNode && window.findNode(id);
+    if (!f || !f.node) return false;
+    f.node.snooze = {d: todayStr(), t: hhmm};
+    if (window.Store && window.Store.save) window.Store.save();
+    return true;
+  };
+  window.__snoozeClear = function (id) {
+    var f = window.findNode && window.findNode(id);
+    if (!f || !f.node) return false;
+    /* delete, never set to null: an absent field merges cleanly, and this app
+       has been bitten before by a null that looked like a value. */
+    try { delete f.node.snooze; } catch (e) { f.node.snooze = undefined; }
+    if (window.Store && window.Store.save) window.Store.save();
+    return true;
+  };
+  /* "+N hours", clamped to today - the day-only rule again. 23:59 is the latest
+     a snooze can run to, because 00:00 tomorrow is a different day. */
+  window.__snoozePlusHours = function (hrs) {
+    var now = new Date();
+    var d = new Date(now.getTime() + Math.round(hrs * 60) * 60000);
+    /* compare LOCAL days - see the note on localDay above. If +N hours would
+       land on another day, clamp to the end of today: a snooze never silently
+       becomes a tomorrow snooze. */
+    if (localDay(d) !== localDay(now)) return '23:59';
+    return ('0' + d.getHours()).slice(-2) + ':' +
+           ('0' + d.getMinutes()).slice(-2);
   };
 })();
 </script>
