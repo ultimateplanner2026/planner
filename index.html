@@ -4146,6 +4146,7 @@ body[data-bb="settings"] #treeRoot.done-only {
 #treeRoot .tree-row input[type="checkbox"] { accent-color: var(--row-colour, var(--accent-q)); }
 /* calendar events take the same colour as their branch */
 .tgevent, .tgchip, .wchip { border-left-color: var(--row-colour, var(--accent-q)) !important; }
+
 /* kill the leftover green edge that fought the accent */
 #treeRoot .tree-row { border-left: 0 !important; }
 
@@ -4732,6 +4733,57 @@ input:focus, textarea:focus, select:focus {
   color: var(--t-1) !important;
 }
 .tgcol.past, .tgcol[data-past="1"] { background: var(--past-tint); }
+/* ================================================================== CARD 119
+   operator 2026-11-29, choosing option A: a thicker, full-height blue bar on
+   the LEFT of a calendar event.
+
+   MEASURED on the live build before changing anything (tests/probe, then a 6x
+   screenshot of a real .tgevent):
+
+       border-left     3px solid rgb(76,154,255)   <- already on the left
+       border-radius   4px
+       background      rgb(47,52,62)
+       overflow        hidden
+
+   So the bar was never missing and never on the bottom. What made it read as
+   "stops short" is the 4px CORNER RADIUS: the rounding eats the top and bottom
+   few pixels of a 3px edge, so the line appears to float in the middle of the
+   block rather than run its height. Squaring the left corners is what actually
+   fixes the complaint; thickening alone would not have.
+
+   Only the LEFT corners are squared - the right stays rounded, so the block
+   keeps the app's card shape. The colour is untouched: it stays
+   var(--row-colour) so "Colour by area" still tints per branch.
+
+   NOT changed here, because both were the operator's own earlier decisions:
+     - .tgevent-time stays display:none (their request, see o15)
+     - no bottom rule and no click state (that was option D) */
+/* MEASURED, after two failed attempts - I listed every rule the browser says
+   matches a Day block, shorthand included, and found the real winner:
+
+     :root[data-v-event] #dayView .tgevent { border-left: var(--ev-lw) solid
+                                             var(--ev-lc) !important }
+
+   That is an attribute + id + class selector, so it outranks `#dayView
+   .tgevent`, and it is a SHORTHAND, which resets my longhand width. It is
+   Day-only, which is exactly why Week took the 6px and Day stayed at 3px.
+   My first probe missed it because it only looked for the `border-left-width`
+   longhand and this rule writes `border-left`.
+
+   So the selector below matches its specificity and sits later in the file.
+   `--ev-lw` is left alone: it is the operator's event-style preset, and
+   overwriting it would change every width option they can pick. */
+:root[data-v-event] #weekGrid .tgevent,
+:root[data-v-event] #dayView .tgevent,
+#weekGrid .tgevent,
+#dayView .tgevent,
+.tgevent {
+  border-left-width: 6px !important;
+  border-left-style: solid !important;
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+}
+
 .tgnow { border-top-color: var(--accent-q); }
 
 /* ---- small labels ---- */
@@ -7159,7 +7211,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-11-28 23:46</span>
+    <span id="buildStamp">build 2026-11-29 02:26</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
