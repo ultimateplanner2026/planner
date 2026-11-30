@@ -7211,7 +7211,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-11-29 02:26</span>
+    <span id="buildStamp">build 2026-11-30 18:25</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -44786,11 +44786,52 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
         /* the entry carries the done flag for all three kinds - a tree task, one occurrence
            of a repeat, and a calendar event */
         if (e.done) continue;
+
+        /* ===== CARD 120, 2026-11-29  A SNOOZED TASK LEAVES THE CALENDAR TOO =====
+           Operator: "the snooze button for until time is already set for the $1 million
+           routine exercise, and it's still shown in the calendar. It should be hidden."
+
+           MEASURED on build 2026-11-29 02:26 with a plain dated task AND a repeating
+           routine, both snoozed through the app's own __snoozeSet:
+
+               snooze stored on the node        yes
+               __snoozeActive(node)             TRUE   - the flag worked all along
+               __snoozeActive(entry)            false  - the entry is a WRAPPER
+               still drawn on the day grid      plain 1, routine 1   <-- the bug
+
+           So nothing was wrong with the snooze itself. Card 118 put its filter only in
+           the TREE renderer (~14426); no calendar surface ever asked. Snoozing hid the
+           row from the list and left the block sitting on the day.
+
+           WHY THE FLAG IS READ OFF `e.node || e`, not off `e`:
+           scheduledOn returns three different shapes. A tree task and a repeat
+           occurrence are built entries carrying `node`; `plannerRoutinesOn()` returns
+           RAW NODES and a wrapper (~26892) pushes them in afterwards, with no `node`
+           property at all. Reading `e.snooze` alone would therefore work for a routine
+           on one route and silently fail on the other - and reading `e.node.snooze`
+           alone would do the reverse. That raw-node route is exactly how the
+           "hide from calendar" filter was once walked round (see the note at ~26863),
+           so it is handled here rather than discovered again.
+
+           WHY HERE and not in each view: this is the OUTERMOST wrapper - measured at
+           runtime, not read off the source order, because three of the six installers
+           retry through setTimeout. One filter covers the day grid, the week grid, the
+           all-day row and the month cells, which is the same reason "done" is filtered
+           here instead of in four places that can drift apart.
+
+           THE TREE IS DELIBERATELY NOT TOUCHED. Operator, card 118: "snooze items
+           should be able to be visible with show future tasks". A snoozed row still
+           appears in the list, dimmed, with its "until" tag. Only the calendar hides
+           it - the calendar has no "show future" switch to bring it back with. */
+        var nd = e.node || e;
+        if (window.__snoozeActive && window.__snoozeActive(nd)) continue;
+
         out.push(e);
       }
       return out;
     };
     w.__hidesDone = true;
+    w.__hidesSnoozed = true;
     window.scheduledOn = w;
   }
   install();
