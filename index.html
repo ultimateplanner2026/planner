@@ -6852,6 +6852,85 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
   padding:0 !important; text-align:center !important; font-size:18px !important; line-height:1 !important;
 }
 
+/* === CARD 121, 2026-12-02: THE REMINDER SETTINGS ARE BACK IN THE ROW ========
+   The settings control (.ea-remctl - the two dropdowns) was built and then
+   destroyed on every open, leaving the bare "+" square the operator
+   photographed. It is kept now, so the row holds BOTH: the settings where
+   every other field's value sits, and the "+" for a dated alarm beside them.
+
+   Measured before writing a line of this: the field column is 112px and the row
+   is 506px wide with a 56px label, so there is room for a 112px dropdown pair
+   plus the 36px "+" with space to spare. The dropdowns read down the same left
+   edge as Due Date, Time and Duration rather than starting a second column.
+
+   WHY THE ROW WRAPS: "Alarm sound + alert" needs more than 112px to read, and
+   squeezing it into the field column is what made the OLD alarm chip wrap four
+   lines tall (see the Sep 03 note above). The row is allowed to be two lines
+   here - the mode on the first, the lead time under it - instead of clipping
+   either one. Height is not fixed, so nothing is cut off. */
+.modal .ea .ea-row.ea-row-rem2{
+  align-items:flex-start !important;
+  flex-wrap:wrap !important;
+  row-gap:6px !important;
+}
+.modal .ea .ea-row.ea-row-rem2 > .ea-label{
+  align-self:center !important;
+}
+.modal .ea .ea-row .ea-remctl{
+  display:flex !important; flex-wrap:wrap !important; gap:6px !important;
+  align-items:center !important; flex:1 1 auto !important; min-width:0 !important;
+}
+/* the two dropdowns size to their own content, not to the 112px field column -
+   a 112px cap clipped "Alarm sound + alert" to "Alarm sound +". Measured in the
+   app font: the widest mode is 132px and the widest lead is 108px. */
+.modal .ea .ea-row .ea-remctl select{
+  width:auto !important; min-width:0 !important; max-width:100% !important;
+  flex:0 1 auto !important;
+  height:36px !important; min-height:36px !important; box-sizing:border-box !important;
+  font-size:13px !important; padding:0 8px !important; text-align:left !important;
+  background:#16181c !important; border:1px solid #2e323a !important;
+  color:#e6e8ec !important; border-radius:7px !important;
+}
+.modal .ea .ea-row .ea-remctl select:disabled{ opacity:.45 !important }
+/* the note under the dropdowns: it explains what a browser can do in the
+   background, which is the one thing a person cannot discover by pressing. */
+.modal .ea .ea-row .ea-remctl > div{
+  flex:1 1 100% !important; font-size:11px !important; line-height:1.5 !important;
+  color:#9aa1ab !important; opacity:1 !important; margin-top:2px !important;
+}
+/* THE CHIP WAS HANGING 34px OUT OF THE GREY PANEL - operator, 2026-12-02:
+   "the reminder box is outside the confinement of that grey area."
+
+   MEASURED, both builds, chip vs the row's inner box (inside its 12px padding):
+     live build   -6px  -118px  -6px  -6px   -> inside on all four sides
+     my prototype +34px  -50px  -6px -98px   -> 34px OUT on the right
+   So the overflow is MINE, not pre-existing: the chip ended at x=595 while the
+   panel's inner edge is x=561.
+
+   CAUSE: `flex:0 0 auto` says "never shrink me", so .al-wrap kept its natural
+   width (402px) inside a 386px row and the excess spilled out the right. The
+   dropdowns had taken the space it used to have.
+
+   FIX: let it shrink (`flex:0 1 auto`), cap it at the space available
+   (`max-width:100%`), and add `min-width:0` down the chain - a flex item
+   refuses to shrink below its content unless min-width:0 says it may, which is
+   why the cap alone would not have been enough. Nothing is hidden or clipped;
+   the chip's own text wraps instead, the way it already does on the live
+   build. */
+.modal .ea .ea-row.ea-row-rem2 .al-wrap{
+  flex:0 1 auto !important; width:auto !important; max-width:100% !important;
+  min-width:0 !important; align-items:center !important;
+}
+.modal .ea .ea-row.ea-row-rem2 .al-wrap .al-group{
+  min-width:0 !important; max-width:100% !important;
+}
+.modal .ea .ea-row.ea-row-rem2 .al-wrap .alc{
+  min-width:0 !important; max-width:100% !important;
+}
+/* the chip's date button is the part that must give, not the row */
+.modal .ea .ea-row.ea-row-rem2 .al-wrap .alc-body{ min-width:0 !important }
+.modal .ea .ea-row.ea-row-rem2 .al-add{ align-self:center !important }
+
 /* --- the edit dialog is a quarter wider, Sep 03 --- */
 /* 460 -> 575. Scoped with :has(.ea) so only the Edit Activity dialog grows; the delete
    confirmation and every other modal keep their own width. The app already relies on :has()
@@ -7211,7 +7290,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-11-30 18:25</span>
+    <span id="buildStamp">build 2026-12-02 12:05</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -22579,11 +22658,27 @@ function firstConnect(remote, rAt, lAt) {
       if (lab && lab.textContent === 'Reminder') { host = rows[i]; break; }
     }
     if (!host) return;
-    var ctl = host.querySelector('.ea-remctl');
-    if (ctl && ctl.parentNode) { ctl.parentNode.removeChild(ctl); }
+    /* ===================================================== CARD 121, 2026-12-02
+       Operator approved adding the reminder SETTINGS to this row: an alert-type
+       dropdown (No reminder / Alarm sound + alert / Silent alert only) and a
+       lead-time dropdown (At the time ... 1 day before).
+
+       The control itself (.ea-remctl, built ~line 19258) already existed in the
+       file but had never been visible: THIS patch runs later and its first act
+       was to removeChild it, keeping only the bare "+". Measured on the live
+       build and on one a week older - identical, 0 dropdowns both times - so
+       nothing regressed; it had simply never shipped.
+
+       THE "+" STAYS. It is the only route into the dated multi-alarm list
+       (boards 27/28/30), so removing it to make room would cost a feature.
+       Both now share the row; see .ea-row-rem2 in the stylesheet.
+
+       THE CHECKBOX STAYS HIDDEN - it is the pre-dropdown relic this control
+       replaced, and showing it would be a third owner of the same state. */
     var cb = host.querySelector('input[type=checkbox]');
     if (cb) cb.style.display = 'none';
     host.appendChild(build(node));
+    host.classList.add('ea-row-rem2');
     wireSave(id);
   }
 
@@ -22674,7 +22769,22 @@ function firstConnect(remote, rAt, lAt) {
           var g = window.findNode(who);
           if (!g || !g.node || !want) return;
           g.node.reminders = want;
-          g.node.reminder = want.length ? true : null;
+          /* ================================================ CARD 121, 2026-12-02
+             TWO MODULES WROTE THE SAME FIELD; the loser was the one on screen.
+             Measured: choosing "Alarm sound + alert" / "30 min before" and
+             pressing Save stored null, because both handlers fire on the same
+             click, both defer by setTimeout(0), and THIS one ran last and set
+             reminder = null whenever the dated-alarm list was empty.
+               reminder  = the SETTINGS object {lead, mode} - this row's dropdowns
+               reminders = the LIST of dated alarms behind the "+"
+             This module owns the list only. Reordering the handlers would just
+             swap which one loses; one field one owner makes order irrelevant.
+             The old line also forced reminder to the BOOLEAN true whenever an
+             alarm existed, destroying any {lead, mode} chosen - and fireAlarm
+             reads each alarm's own mode/lead out of `reminders`, so it never
+             needed this. */
+          if (want.length && !g.node.reminder) g.node.reminder = true;
+          if (!want.length && g.node.reminder === true) g.node.reminder = null;
           try { window.Store.save(); } catch (e) {}
         }, 0);
       });
