@@ -7062,6 +7062,70 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
 }
 .modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-grid{ gap:3px !important }
 
+/* =============================================================== CARD 124
+   Operator, 2026-12-02, with a screenshot of the reminder calendar running off
+   the right edge: "the calender is outside the planner, make it one month at a
+   time".
+
+   MEASURED on build 2026-12-02 13:35 at their 539px window: the panel is 258px
+   wide and its contents are 548px (scrollWidth 548 / clientWidth 256). The two
+   months are laid at left 152 and left 438; the second one ends at x=690 while
+   the panel ends at x=399 - 291px outside, which is the clipped month in the
+   screenshot.
+
+   WHY my own card-122 override did not prevent it: line 7058 sets
+   .dp2-m{width:auto}, but a later rule, .rp2 .dp2-m{width:252px !important},
+   wins on specificity AND source order - two fixed 252px months inside a 256px
+   box. Fixed widths are the bug, so this hides the second month entirely rather
+   than trying to shrink two into the space for one. One month needs no
+   horizontal room at all, so nothing can hang out again.
+
+   Scoped to .rem2-exact so the DUE DATE picker keeps its two months - that one
+   floats over the page and has the room. */
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-months{
+  display:block !important; gap:0 !important;
+}
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-m{
+  width:100% !important; min-width:0 !important; max-width:100% !important;
+  flex:1 1 auto !important;
+}
+/* the second month is not rendered at all in the row */
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-m:nth-child(2){ display:none !important }
+/* with one month on screen BOTH arrows must work, so neither is hidden */
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-title button{ visibility:visible !important }
+
+/* CARD 124b - PROPORTION. Operator, 2026-12-02, after seeing the calendar at
+   full window size: "regarding the calender i need to see it in proportino of
+   the task in edit page".
+
+   MEASURED on the one-month build at their 539px window: the picker is 445px
+   tall in a 525px visible body - 85% of everything they can see - and the
+   Reminder row alone measures 895px, so NO other row of the task is on screen
+   while the calendar is open. Fixing the width did not fix the proportion.
+
+   This trims the vertical only; the grid keeps its full width, so nothing can
+   hang out sideways again. 42px day cells -> 32px, and the dead space the
+   six-row grid reserves for a five-row month is removed. */
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-day,
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-blank{
+  height:30px !important; font-size:12.5px !important;
+}
+/* The grid reserves six rows for every month. December 2026 uses five, so the
+   sixth is pure dead space - MEASURED at 42px+gap with nothing in it. An empty
+   trailing cell is a .dp2-blank with no following day, so collapse it. */
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-grid{ align-content:start !important }
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-grid{ gap:2px !important }
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-title{
+  padding-top:2px !important; padding-bottom:4px !important;
+}
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-dow{
+  height:17px !important; line-height:17px !important; font-size:11px !important;
+}
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .rp2-body{ padding:9px !important }
+/* the time row and its buttons, proportionally */
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .tp2-cols{ margin-top:6px !important }
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .tp2-opt{ padding:5px 9px !important }
+
 /* --- the edit dialog is a quarter wider, Sep 03 --- */
 /* 460 -> 575. Scoped with :has(.ea) so only the Edit Activity dialog grows; the delete
    confirmation and every other modal keep their own width. The app already relies on :has()
@@ -7421,7 +7485,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-02 13:35</span>
+    <span id="buildStamp">build 2026-12-02 17:48</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -19221,6 +19285,7 @@ function firstConnect(remote, rAt, lAt) {
                [120,'2 hours before'],[1440,'1 day before']];
   var MODES = [['off','No reminder'],
                ['sound','Alarm sound + alert'],
+               ['buzz','Vibrate + alert'],
                ['quiet','Silent alert only']];
   var WINDOW_MS = 10 * 60 * 1000;
   var pending = null;
@@ -19230,6 +19295,9 @@ function firstConnect(remote, rAt, lAt) {
   function fireAt(node) {
     if (!node || !node.date || !node.time) return 0;
     var r = rem(node); if (!r || r.mode === 'off') return 0;
+    /* CARD 124 - a settings-only record (the alert type chosen before any time
+       is picked) carries armed:false and must never schedule anything. */
+    if (r.armed === false) return 0;
     var d = window.parseISO(node.date);
     if (!d || isNaN(d.getTime())) return 0;
     var hm = String(node.time).split(':');
@@ -19259,7 +19327,11 @@ function firstConnect(remote, rAt, lAt) {
       try { new Notification(title, { body: when, tag: 'planner-' + node.id }); return; } catch (e) {}
     }
     if (r.mode === 'sound') beep();
-    if (navigator.vibrate) { try { navigator.vibrate([300,150,300]); } catch (e) {} }
+    /* CARD 124 - was unconditional, so Silent still buzzed. Sound and Vibrate
+       buzz; Silent is now genuinely silent and shows the banner only. */
+    if ((r.mode === 'sound' || r.mode === 'buzz') && navigator.vibrate) {
+      try { navigator.vibrate([300,150,300]); } catch (e) {}
+    }
     /* BOARD 30 CARD 10 - start the ladder, unless this one is already settled */
     if (!acknowledged(node) && !nags[node.id]) {
       nags[node.id] = { n: 1, timer: null, firstAt: Date.now() };
@@ -19443,7 +19515,36 @@ function firstConnect(remote, rAt, lAt) {
   window.__remScan = scan;
 
   function patch(id) {
-  if (document.querySelector('.ea-remctl')) return;
+  /* ===================================================== CARD 123, 2026-12-02
+     THE REMINDER ROW RENDERED RAW ON FIRST OPEN.
+
+     Operator, with a screenshot of a bare checkbox where the pill should be:
+     "It looks like this initially for reminders, but once I save it and come
+     back to it, it looks like it's normal."
+
+     REPRODUCED, not guessed. Their screenshot also showed a <b>Text style</b>
+     row, which the note-box patcher hides - so that patcher had not run
+     either. Two patchers failing together pointed at something they share, and
+     all three guard the same way:
+
+         if (document.querySelector('.ea-remctl')) return;   // this file ~19446
+         if (document.querySelector('.note-box'))  return;   //           ~21263
+         if (document.querySelector('.al-wrap'))   return;   //           ~22917
+
+     Those queries are DOCUMENT-WIDE. If any earlier dialog's markup is still
+     attached anywhere in the page - a modal mid-teardown, a stash, a hidden
+     copy - every one of them reads "already patched" and bails, and the row
+     falls back to the raw checkbox that buildEditExtras creates.
+
+     PROVED by planting a detached-but-attached ghost holding those three
+     classes, then opening a task: pill=- checkbox=VISIBLE, exactly the
+     screenshot. Without the ghost the same build renders pill=Y in 100ms.
+
+     THE FIX: ask the dialog that is ON SCREEN, not the whole document. The
+     guard still prevents double-patching the same dialog, which is all it was
+     ever for. */
+  var __ea = document.querySelector('.modal .ea');
+  if (!__ea || __ea.querySelector('.ea-remctl')) return;
   var rows = document.querySelectorAll('.ea .ea-row');
   var row = null;
   for (var i = 0; i < rows.length; i++) {
@@ -19559,9 +19660,17 @@ function firstConnect(remote, rAt, lAt) {
                    ? 'sound' : pending.mode });
     }
     node.reminders = out.concat(keep);
+    /* CARD 124 - the chosen ALERT TYPE must survive even when no time is picked
+       yet. MEASURED on build 2026-12-02 13:35: tapping Vibrate (or Silent) with
+       no chip selected lit the button and stored nothing - savedModes came back
+       [] and node.reminder was set to null - so reopening the row showed Sound
+       again. The mode is a property of the reminder SETTINGS, not of any one
+       alarm, so it is kept whether or not a time exists yet; the dropdown's old
+       shape already had a `mode` with no lead, so this restores that. */
+    var keptMode = pending.mode === 'off' ? 'sound' : pending.mode;
     node.reminder = node.reminders.length
-      ? { lead: Number(leads[0]) || 0, mode: pending.mode === 'off' ? 'sound' : pending.mode }
-      : null;
+      ? { lead: Number(leads[0]) || 0, mode: keptMode }
+      : { lead: Number(pending.lead) || 0, mode: keptMode, armed: false };
     if (node.reminders.length && pending.mode === 'off') pending.mode = 'sound';
     pending.lead = leads.length ? Number(leads[0]) || 0 : pending.lead;
     try { window.Store.save(); } catch (e) {}
@@ -19598,7 +19707,13 @@ function firstConnect(remote, rAt, lAt) {
   seg.className = 'rem2-seg';
   function paintSeg() {
     while (seg.firstChild) seg.removeChild(seg.firstChild);
-    [['sound', 'Sound'], ['quiet', 'Silent']].forEach(function (m) {
+    /* CARD 124 - Vibrate added alongside Sound and Silent. Operator asked
+       "whats the silent and sound mean, do you have a vibrate option?".
+       navigator.vibrate was ALREADY being called on every delivery regardless
+       of mode (line ~19262), so the phone buzzed even on Silent and there was
+       no way to ask for buzz-without-sound. Three named modes now, and the
+       delivery respects each one. */
+    [['sound', 'Sound'], ['buzz', 'Vibrate'], ['quiet', 'Silent']].forEach(function (m) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'rem2-segb';
@@ -21260,7 +21375,11 @@ function firstConnect(remote, rAt, lAt) {
 (function () {
 
   function patch(id) {
-    if (document.querySelector('.note-box')) return;
+    /* CARD 123: scoped to the dialog on screen - see the note at the
+       reminder patcher. A document-wide query bails whenever any stale
+       dialog markup is still attached, which left the row raw. */
+    var __ea = document.querySelector('.modal .ea');
+    if (!__ea || __ea.querySelector('.note-box')) return;
     var f = window.findNode(id);
     var node = f && f.node;
     if (!node) return;
@@ -22914,7 +23033,11 @@ function firstConnect(remote, rAt, lAt) {
   }
 
   function patch(id) {
-    if (document.querySelector('.al-wrap')) return;
+    /* CARD 123: scoped to the dialog on screen - see the note at the
+       reminder patcher. A document-wide query bails whenever any stale
+       dialog markup is still attached, which left the row raw. */
+    var __ea = document.querySelector('.modal .ea');
+    if (!__ea || __ea.querySelector('.al-wrap')) return;
     var f = window.findNode(id);
     var node = f && f.node;
     if (!node) return;
@@ -34852,7 +34975,24 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
   function renderMonth() {
     var y2 = viewYear, m2 = viewMonth + 1;
     if (m2 > 11) { m2 = 0; y2++; }
-    drawMonth(mEl, viewYear, viewMonth, true, false);
+    /* CARD 124 - when this picker is rendered INSIDE the Reminder row only one
+       month is on screen (the second is display:none), so that one month needs
+       BOTH arrows. Measured: with withNext=false the forward chevron is drawn
+       but gets no onclick, so it looked present and did nothing.
+       Asking the panel where it lives, rather than reading a flag, means the
+       floating due-date picker is untouched and keeps its two months. */
+    var inRow = false;
+    try {
+      inRow = !!(panel.parentNode && panel.closest
+                 && panel.closest('.rem2-exact'));
+      /* renderMonth() also runs BEFORE the panel is appended, so fall back to
+         asking where it is about to go - the same test the appender uses. */
+      if (!inRow && anchorEl && anchorEl.closest) {
+        var rr = anchorEl.closest('.ea-row');
+        inRow = !!(rr && rr.querySelector('.rem2-exact'));
+      }
+    } catch (e) { inRow = false; }
+    drawMonth(mEl, viewYear, viewMonth, true, inRow);
     drawMonth(mEl2, y2, m2, false, true);
   }
 
