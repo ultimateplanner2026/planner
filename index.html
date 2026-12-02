@@ -7485,7 +7485,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-02 17:48</span>
+    <span id="buildStamp">build 2026-12-02 18:32</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -45667,8 +45667,34 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   var MINE = null;
 
   function stampOf(text) {
-    var m = String(text).match(/build (\d{4}-\d{2}-\d{2} \d{2}:\d{2})/);
+    /* CARD 125, 2026-12-02. This searched the WHOLE document for the first
+       "build YYYY-MM-DD HH:MM" anywhere in it - including inside source
+       comments. Card 124 added two comments quoting the build it was measured
+       against ("MEASURED on build 2026-12-02 13:35..."), and they sit ABOVE the
+       real stamp in the file, so the checker read 13:35 off a comment and
+       announced that a page stamped 17:48 was "an old copy" of an OLDER build.
+       MEASURED after shipping 17:48: the served file is correct in every way -
+       2,117,011 bytes, sha aec420a636e3d53f, <span id="buildStamp"> reading
+       17:48 - and the banner still appeared on a clean profile.
+
+       Anchor on the stamp ELEMENT, which is the only authoritative copy, and
+       fall back to the loose search only if that element is missing. Any text
+       in the page may legitimately contain the word "build". */
+    var t = String(text);
+    var el = t.match(/id="buildStamp"[^>]*>([^<]*)</);
+    if (el) {
+      var inner = el[1].match(/(\d{4}-\d{2}-\d{2} \d{2}:\d{2})/);
+      if (inner) return inner[1];
+    }
+    var m = t.match(/build (\d{4}-\d{2}-\d{2} \d{2}:\d{2})/);
     return m ? m[1] : null;
+  }
+
+  /* A page is only OLD if the server's build is NEWER. Comparing with !== made
+     any difference at all read as "you are behind", so a stale CDN edge, or the
+     bug above, could tell them to reload INTO an older build. */
+  function isNewer(theirs, mine) {
+    return String(theirs) > String(mine);   /* YYYY-MM-DD HH:MM sorts correctly */
   }
 
   function myStamp() {
@@ -45707,7 +45733,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       .then(function (text) {
         if (!text) return;
         var theirs = stampOf(text);
-        if (theirs && theirs !== mine) show(theirs);
+        if (theirs && isNewer(theirs, mine)) show(theirs);
       })
       .catch(function () { /* offline is not an error worth shouting about */ });
   }
