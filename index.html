@@ -6931,6 +6931,137 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
 .modal .ea .ea-row.ea-row-rem2 .al-wrap .alc-body{ min-width:0 !important }
 .modal .ea .ea-row.ea-row-rem2 .al-add{ align-self:center !important }
 
+/* ===== CARD 122, 2026-12-02: THE REMINDER ROW REDESIGN ==================
+   Approved as "the whole redesign" after four rounds of mockups. Replaces the
+   two dropdowns with tappable chips, a summary pill, and two labelled
+   sections. Every value below is the live stylesheet's own, not a new scale:
+   accent #60a5fa, row padding 8px 12px, radius 8px, field height 36px,
+   label 13px.
+
+   WHY A PILL AND NOT THE PANEL ALWAYS OPEN: the operator asked for
+   "a click it in order to have that big bulky thing there", and separately
+   "I don't like how there's 2 reminder slots. It should be only be 1."
+   So the row is ONE row, 52px closed, like Priority and Duration. */
+.modal .ea .ea-row .ea-remctl.rem2{
+  display:block !important; flex:1 1 auto !important; min-width:0 !important;
+  margin-left:auto !important; max-width:100% !important;
+}
+.modal .ea .ea-row:has(.rem2){ display:block !important; }
+.modal .ea .ea-row:has(.rem2) > .ea-label{
+  float:left; line-height:36px;
+}
+.modal .ea .ea-row .rem2-pill{
+  float:right; height:36px; max-width:calc(100% - 90px);
+  background:#16181c; border:1px solid #2e323a; border-radius:7px;
+  color:#e6e8ec; font:inherit; font-size:13px; padding:0 10px; cursor:pointer;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.modal .ea .ea-row .rem2-pill:hover{ border-color:#3a4150 }
+.modal .ea .ea-row .rem2-pill[data-on="1"]{ border-color:#60a5fa }
+.modal .ea .ea-row .rem2-pill[data-open="1"]{
+  border-color:#60a5fa; box-shadow:0 0 0 2px rgba(96,165,250,.22);
+}
+/* the panel is a BLOCK in the row, never a floating layer - that is the whole
+   point of the calendar fix, so it can never cover the Save row */
+.modal .ea .ea-row .rem2-panel{
+  clear:both; background:#1f2228; border:1px solid #2e323a; border-radius:8px;
+  padding:11px; margin-top:8px;
+}
+.modal .ea .ea-row .rem2-head{
+  font-size:10px; letter-spacing:.6px; text-transform:uppercase;
+  color:#9aa1ab; font-weight:700; margin:0 0 7px;
+}
+.modal .ea .ea-row .rem2-head.rem2-head2{
+  margin-top:11px; padding-top:10px; border-top:1px solid #2e323a;
+}
+/* Sound / Silent - plain words, because "Alarm sound + alert" meant nothing */
+.modal .ea .ea-row .rem2-seg{
+  display:flex; border:1px solid #2e323a; border-radius:7px; overflow:hidden;
+  margin-bottom:11px;
+}
+.modal .ea .ea-row .rem2-segb{
+  flex:1 1 0; text-align:center; padding:8px 4px; font:inherit; font-size:12px;
+  color:#9aa1ab; background:#16181c; border:none;
+  border-right:1px solid #2e323a; cursor:pointer;
+}
+.modal .ea .ea-row .rem2-segb:last-child{ border-right:none }
+.modal .ea .ea-row .rem2-segb:hover{ color:#e6e8ec }
+.modal .ea .ea-row .rem2-segb[data-on="1"]{
+  background:#60a5fa; color:#07152a; font-weight:700;
+}
+/* the chips: one tap each, NOTHING ever disabled - the old lead dropdown was
+   disabled:true / opacity .45 whenever the mode read "No reminder", which was
+   its own default, so it was always locked when you first looked */
+.modal .ea .ea-row .rem2-chips{ display:flex; flex-wrap:wrap; gap:6px }
+.modal .ea .ea-row .rem2-chip{
+  background:#16181c; border:1px solid #2e323a; border-radius:15px;
+  padding:6px 11px; font:inherit; font-size:11.5px; color:#9aa1ab;
+  cursor:pointer;
+}
+.modal .ea .ea-row .rem2-chip:hover{ border-color:#3a4150; color:#e6e8ec }
+.modal .ea .ea-row .rem2-chip[data-on="1"]{
+  background:#60a5fa; color:#07152a; border-color:#60a5fa; font-weight:700;
+}
+.modal .ea .ea-row .rem2-exact .al-wrap{
+  flex-direction:column !important; align-items:stretch !important;
+  width:auto !important; max-width:100% !important; min-width:0 !important;
+  gap:6px !important;
+}
+.modal .ea .ea-row .rem2-exact .al-add{
+  order:2 !important; width:100% !important; max-width:100% !important;
+  min-width:0 !important; height:36px !important; text-align:center !important;
+  border-style:dashed !important; color:#60a5fa !important;
+  font-size:0 !important; align-self:stretch !important;
+}
+/* The bare "+" said nothing about what it adds, and the approved mockup reads
+   "Add another time". The glyph is set by JS shared with the old layout, so the
+   label is swapped here rather than by touching that builder: the "+" text is
+   zeroed above and the real words come from ::after. */
+.modal .ea .ea-row .rem2-exact .al-add::after{
+  content:'+  Add another time'; font-size:12px; letter-spacing:.2px;
+}
+/* the date must not wrap to two lines - it fits on one at this width */
+.modal .ea .ea-row .rem2-exact .alc-body{
+  white-space:nowrap !important; overflow:hidden !important;
+  text-overflow:ellipsis !important; font-size:12.5px !important;
+  padding:8px 2px !important;
+}
+.modal .ea .ea-row .rem2-exact .alc-time{ white-space:nowrap !important }
+.modal .ea .ea-row .rem2-exact .al-group{
+  order:1 !important; min-width:0 !important; max-width:100% !important;
+}
+.modal .ea .ea-row .rem2-exact .alc{ min-width:0 !important; max-width:100% !important }
+.modal .ea .ea-row .rem2-exact .alc-body{ min-width:0 !important }
+.modal .ea .ea-row .rem2-note{
+  font-size:11px; line-height:1.5; color:#9aa1ab; margin-top:9px;
+}
+/* THE CALENDAR OPENS INSIDE THE ROW. Operator: "when I put for a opening up
+   the calendar for it, the calendar is outside the task. That needs to be
+   within inside of it." Measured on the live build: the picker was appended to
+   <body> and clamped to the VIEWPORT, so at a 704x770 window its bottom landed
+   exactly on the Save row. In the row it is a block, so the dialog's own
+   scrolling handles it and Save can never be covered. Wider too - 348px with
+   42px day cells, against 276px / 31x34 - which fits the 396px measured
+   inside the dialog. */
+.modal .ea .ea-row .rem2-exact .tp2.rp2{
+  position:static !important; width:auto !important; max-width:100% !important;
+  box-shadow:none !important; margin:0 !important; z-index:auto !important;
+  /* MEASURED: with position:static alone the panel still PAINTED past the
+     scrolling body - footerTop and bodyBottom were both 1169 while the
+     picker's bottom reached 1306, so it overlapped Save even though it was
+     correctly inside the flow. The old floating panel set an explicit height
+     and `overflow` that escaped the container. Letting it size to its content
+     and clipping nothing keeps it a plain block the body can scroll. */
+  height:auto !important; max-height:none !important; overflow:visible !important;
+  flex:0 0 auto !important;
+}
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-m{ min-width:0 !important; width:auto !important }
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-day,
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-blank{
+  height:42px !important; font-size:13px !important;
+}
+.modal .ea .ea-row .rem2-exact .tp2.rp2 .dp2-grid{ gap:3px !important }
+
 /* --- the edit dialog is a quarter wider, Sep 03 --- */
 /* 460 -> 575. Scoped with :has(.ea) so only the Edit Activity dialog grows; the delete
    confirmation and every other modal keep their own width. The app already relies on :has()
@@ -7290,7 +7421,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-02 12:05</span>
+    <span id="buildStamp">build 2026-12-02 13:35</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -19333,42 +19464,194 @@ function firstConnect(remote, rAt, lAt) {
   pending = { id: id, lead: cur.lead, mode: cur.mode };
   var cb = row.querySelector('input[type=checkbox]');
   if (cb) { cb.style.display = 'none'; }
+  /* ===================================================== CARD 122, 2026-12-02
+     THE DROPDOWNS BECOME TAPPABLE CHIPS, approved as "the whole redesign"
+     after four rounds of mockups.
+
+     WHY, in the operator's own words:
+       "there's no drop down for the 10 minutes before"  - measured as
+          disabled:true, opacity 0.45. It was locked whenever the mode read
+          "No reminder", which is its own default, so it was ALWAYS locked when
+          you first looked. A trap, not a control.
+       "no reminder, alarm sound alert, silent alert only. Not sure what you
+        mean by those" - fair. Those words were mine. Sound / Silent is what
+          every other calendar app says.
+       "I like B as a tappable"  - so: chips, one tap each, nothing disabled
+          and nothing to open.
+       "there should be two different options, the tappable options and the
+        option for the specific time"  - hence two labelled sections. The data
+          already supported both: kind:'offset' and kind:'at' in one list.
+
+     The row stays ONE row (52px closed) with a summary pill, because they said
+     plainly: "I don't like how there's 2 reminder slots. It should be only be
+     1." */
   var container = document.createElement('div');
-  container.className = 'ea-remctl';
-  container.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center';
-  var selMode = document.createElement('select');
-  for (var j = 0; j < MODES.length; j++) {
-    var opt = document.createElement('option');
-    opt.value = MODES[j][0];
-    opt.textContent = MODES[j][1];
-    if (MODES[j][0] === cur.mode) opt.selected = true;
-    selMode.appendChild(opt);
+  container.className = 'ea-remctl rem2';
+
+  /* ---- the closed row's summary pill ---------------------------------- */
+  var pill = document.createElement('button');
+  pill.type = 'button';
+  pill.className = 'rem2-pill';
+
+  /* ---- the panel it opens --------------------------------------------- */
+  var panel = document.createElement('div');
+  panel.className = 'rem2-panel';
+  panel.hidden = true;
+
+  var h1 = document.createElement('p');
+  h1.className = 'rem2-head';
+  h1.textContent = 'Before it is due';
+  var chipWrap = document.createElement('div');
+  chipWrap.className = 'rem2-chips';
+
+  /* Several leads at once. node.reminders is already a LIST, so this is a
+     layout change, not new plumbing - checked before designing it. */
+  function chosenLeads() {
+    var out = [], list = window.alarmsOf(node) || [], i;
+    for (i = 0; i < list.length; i++) {
+      if (list[i].kind !== 'at' && list[i].mode !== 'off') {
+        out.push(Number(list[i].lead) || 0);
+      }
+    }
+    return out;
   }
-  var selLead = document.createElement('select');
-  for (var k = 0; k < LEADS.length; k++) {
-    var opt2 = document.createElement('option');
-    opt2.value = LEADS[k][0];
-    opt2.textContent = LEADS[k][1];
-    if (LEADS[k][0] === cur.lead) opt2.selected = true;
-    selLead.appendChild(opt2);
+  function exactAlarms() {
+    /* A dated alarm must actually HAVE a date. Measured: tapping a chip a
+       second time left the task holding `at:undefined`, because the "+" pushes
+       a record the moment it is pressed - before the calendar has been used -
+       and this kept it. A half-built alarm is not an alarm; it reappears with
+       its date as soon as Set is pressed. */
+    var out = [], list = window.alarmsOf(node) || [], i;
+    for (i = 0; i < list.length; i++) {
+      if (list[i] && list[i].kind === 'at' && list[i].date) out.push(list[i]);
+    }
+    return out;
   }
-  selLead.disabled = (cur.mode === 'off');
+
+  var LEADSET = [[0, 'On time'], [15, '15 min'], [30, '30 min'], [60, '1 hour'],
+                 [120, '2 hours'], [180, '3 hours'], [1440, '1 day'],
+                 [2880, '2 days'], [10080, '1 week']];
+
+  function syncPill() {
+    var rel = chosenLeads(), ex = exactAlarms(), bits = [];
+    if (rel.length === 1) {
+      for (var i = 0; i < LEADSET.length; i++) {
+        if (LEADSET[i][0] === rel[0]) {
+          bits.push(rel[0] === 0 ? 'On time' : LEADSET[i][1] + ' before');
+        }
+      }
+    } else if (rel.length > 1) {
+      bits.push(rel.length + ' reminders');
+    }
+    if (ex.length) bits.push(ex.length + (ex.length === 1 ? ' alarm' : ' alarms'));
+    pill.textContent = bits.length ? '\u23F0 ' + bits.join(' \u00B7 ') : 'Off';
+    pill.setAttribute('data-on', bits.length ? '1' : '');
+  }
+
+  function writeLeads(leads) {
+    /* ONE OWNER: rebuild the relative alarms from the chips and keep every
+       exact alarm untouched. Writing through node.reminders is what Save
+       already persists (see the alarm module's wireSave). */
+    var keep = exactAlarms(), out = [], i;
+    for (i = 0; i < leads.length; i++) {
+      out.push({ id: 'r' + Date.now() + '_' + i, kind: 'offset',
+                 lead: Number(leads[i]) || 0, mode: pending.mode === 'off'
+                   ? 'sound' : pending.mode });
+    }
+    node.reminders = out.concat(keep);
+    node.reminder = node.reminders.length
+      ? { lead: Number(leads[0]) || 0, mode: pending.mode === 'off' ? 'sound' : pending.mode }
+      : null;
+    if (node.reminders.length && pending.mode === 'off') pending.mode = 'sound';
+    pending.lead = leads.length ? Number(leads[0]) || 0 : pending.lead;
+    try { window.Store.save(); } catch (e) {}
+  }
+
+  function paintChips() {
+    while (chipWrap.firstChild) chipWrap.removeChild(chipWrap.firstChild);
+    var on = chosenLeads();
+    for (var i = 0; i < LEADSET.length; i++) {
+      (function (lead, text) {
+        var c = document.createElement('button');
+        c.type = 'button';
+        c.className = 'rem2-chip';
+        c.textContent = text;
+        if (on.indexOf(lead) !== -1) c.setAttribute('data-on', '1');
+        c.addEventListener('click', function (e) {
+          e.preventDefault();
+          var now = chosenLeads(), at = now.indexOf(lead);
+          if (at === -1) now.push(lead); else now.splice(at, 1);
+          writeLeads(now);
+          paintChips(); syncPill();
+          if (window.__alRepaint) { try { window.__alRepaint(); } catch (_) {} }
+        });
+        chipWrap.appendChild(c);
+      })(LEADSET[i][0], LEADSET[i][1]);
+    }
+  }
+
+  /* ---- alert type: Sound / Silent, in plain words ---------------------- */
+  var h0 = document.createElement('p');
+  h0.className = 'rem2-head';
+  h0.textContent = 'Alert';
+  var seg = document.createElement('div');
+  seg.className = 'rem2-seg';
+  function paintSeg() {
+    while (seg.firstChild) seg.removeChild(seg.firstChild);
+    [['sound', 'Sound'], ['quiet', 'Silent']].forEach(function (m) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'rem2-segb';
+      b.textContent = m[1];
+      if ((pending.mode === 'off' ? 'sound' : pending.mode) === m[0]) {
+        b.setAttribute('data-on', '1');
+      }
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        pending.mode = m[0];
+        writeLeads(chosenLeads());
+        paintSeg(); syncPill();
+      });
+      seg.appendChild(b);
+    });
+  }
+
+  /* ---- the exact-time section: the "+" and the chips it already makes --- */
+  var h2 = document.createElement('p');
+  h2.className = 'rem2-head rem2-head2';
+  h2.textContent = 'At an exact time';
+  var exactHost = document.createElement('div');
+  exactHost.className = 'rem2-exact';
+
   var note = document.createElement('div');
-  note.style.cssText = 'font-size:11px;opacity:.7;flex-basis:100%';
-  container.appendChild(selMode);
-  container.appendChild(selLead);
-  container.appendChild(note);
+  note.className = 'rem2-note';
+
+  container.appendChild(pill);
+  panel.appendChild(h0); panel.appendChild(seg);
+  panel.appendChild(h1); panel.appendChild(chipWrap);
+  panel.appendChild(h2); panel.appendChild(exactHost);
+  panel.appendChild(note);
+  container.appendChild(panel);
   row.appendChild(container);
-  selMode.addEventListener('change', function () {
-    pending.mode = selMode.value;
-    selLead.disabled = (selMode.value === 'off');
-    if (cb) cb.checked = (selMode.value !== 'off');
-    askPermission();
-    updateNote(note);
+
+  pill.addEventListener('click', function (e) {
+    e.preventDefault();
+    panel.hidden = !panel.hidden;
+    pill.setAttribute('data-open', panel.hidden ? '' : '1');
+    if (!panel.hidden && window.__alRepaint) {
+      try { window.__alRepaint(); } catch (_) {}
+    }
   });
-  selLead.addEventListener('change', function () {
-    pending.lead = Number(selLead.value);
-  });
+
+  paintSeg(); paintChips(); syncPill();
+  window.__rem2Sync = function () { paintChips(); syncPill(); };
+
+  /* The two <select> elements are gone, so their change listeners go with
+     them - the chips and the Sound/Silent buttons write pending directly and
+     call writeLeads() themselves. Everything AFTER this point is unchanged:
+     the permission prompt, the note about what a browser can do in the
+     background, and wireSave, which still persists `pending`. */
+  askPermission();
   if (cb) cb.checked = (cur.mode !== 'off');
   updateNote(note);
   wireSave(id);
@@ -22677,8 +22960,13 @@ function firstConnect(remote, rAt, lAt) {
        replaced, and showing it would be a third owner of the same state. */
     var cb = host.querySelector('input[type=checkbox]');
     if (cb) cb.style.display = 'none';
-    host.appendChild(build(node));
-    host.classList.add('ea-row-rem2');
+    /* CARD 122: the "+" and its alarm chips now live in the redesigned
+       panel's "At an exact time" section, not loose in the row. If that
+       section is not there (the panel has not been built yet) fall back to the
+       row, so this module never depends on load order. */
+    var exactHost = host.querySelector('.rem2-exact');
+    (exactHost || host).appendChild(build(node));
+    if (!exactHost) host.classList.add('ea-row-rem2');
     wireSave(id);
   }
 
@@ -22710,9 +22998,28 @@ function firstConnect(remote, rAt, lAt) {
        the hook are not looking at the same array. Rather than guess which copy
        wins, put the alarms where BOTH can see them - on the node - and let Save
        write the same list it already writes. */
+    /* ===================================================== CARD 122, 2026-12-02
+       THIS LINE WAS WIPING THE RELATIVE REMINDERS. Measured: three chips lit
+       and stored as offset:0 / offset:60 / offset:180, then one more chip tap
+       left the task holding a single `at:undefined` - because this assignment
+       replaced the WHOLE list with the alarm module's `pending` snapshot,
+       which holds only dated alarms (and here held a half-built one).
+
+       Same one-owner rule as the Save handler: this module owns the DATED
+       alarms, the chips own the relative ones. Merge rather than replace. */
     if (pending && pending.length) {
-      f.node.reminders = pending;
-      f.node.reminder = true;
+      var keepRel = [], cur = f.node.reminders || [], ri;
+      for (ri = 0; ri < cur.length; ri++) {
+        if (cur[ri] && cur[ri].kind && cur[ri].kind !== 'at') keepRel.push(cur[ri]);
+      }
+      var onlyAt = [];
+      for (ri = 0; ri < pending.length; ri++) {
+        if (pending[ri] && pending[ri].kind === 'at' && pending[ri].date) {
+          onlyAt.push(pending[ri]);
+        }
+      }
+      f.node.reminders = keepRel.concat(onlyAt);
+      if (!f.node.reminder) f.node.reminder = true;
     }
     var rows = document.querySelectorAll('.ea .ea-row'), host = null, i, lab;
     for (i = 0; i < rows.length; i++) {
@@ -22722,7 +23029,10 @@ function firstConnect(remote, rAt, lAt) {
     if (!host) return false;
     var old = host.querySelector('.al-wrap');
     if (old && old.parentNode) old.parentNode.removeChild(old);
-    host.appendChild(build(f.node));
+    /* CARD 122: repaint into the panel's exact-time section when it exists */
+    var exactHost2 = host.querySelector('.rem2-exact');
+    (exactHost2 || host).appendChild(build(f.node));
+    if (window.__rem2Sync) { try { window.__rem2Sync(); } catch (_) {} }
     return true;
   };
 
@@ -22768,7 +23078,31 @@ function firstConnect(remote, rAt, lAt) {
         setTimeout(function () {
           var g = window.findNode(who);
           if (!g || !g.node || !want) return;
-          g.node.reminders = want;
+          /* ================================================ CARD 122, 2026-12-02
+             SAVE WAS DESTROYING THE RELATIVE REMINDERS. Measured on the real
+             round trip: two chips lit ("1 hour", "3 hours") plus one dated
+             alarm went in, and the task came out holding ONLY the dated one.
+
+             CAUSE: `pending` here is a SNAPSHOT of the dated alarms taken when
+             the dialog opened (see the 2026-09-22 note above), and this line
+             wrote that snapshot over the WHOLE list. The chips write their
+             kind:'offset' records straight onto node.reminders, so they were
+             never in the snapshot and Save erased them - exactly the failure
+             mode that note describes, now reaching a second writer.
+
+             FIX: this module owns the DATED alarms only. Relative reminders
+             are carried through untouched, whoever wrote them. */
+          var keepRel = [];
+          var cur = g.node.reminders || [];
+          for (var ri = 0; ri < cur.length; ri++) {
+            if (cur[ri] && cur[ri].kind && cur[ri].kind !== 'at') keepRel.push(cur[ri]);
+          }
+          var onlyAt = [];
+          for (var ai = 0; ai < want.length; ai++) {
+            if (!want[ai] || !want[ai].kind || want[ai].kind === 'at') onlyAt.push(want[ai]);
+          }
+          g.node.reminders = keepRel.concat(onlyAt);
+          want = g.node.reminders;
           /* ================================================ CARD 121, 2026-12-02
              TWO MODULES WROTE THE SAME FIELD; the loser was the one on screen.
              Measured: choosing "Alarm sound + alert" / "30 min before" and
@@ -34697,6 +35031,43 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
   foot.appendChild(setBtn);
   panel.appendChild(foot);
 
+  /* ===================================================== CARD 122, 2026-12-02
+     THE CALENDAR OPENS INSIDE THE TASK WINDOW.
+
+     Operator, with a screenshot: "when I put for a opening up the calendar for
+     it, the calendar is outside the task. That needs to be within inside of
+     it."
+
+     MEASURED on the live build before changing anything, at their window size
+     (704x770): the panel was appended to <body> and then clamped to the
+     VIEWPORT, so it knew nothing about the dialog. Its box came out
+     276x462 at (214,200) while the dialog was 420x620 at (142,42) - bottom
+     edge 662 against the dialog's 662, i.e. flush with the Save row, exactly
+     as the screenshot showed.
+
+     THE FIX: when the redesigned Reminder panel is on screen, the picker is
+     appended INTO it and laid out as a block (see .rem2-exact .tp2.rp2 in the
+     stylesheet - position:static). The dialog's own scrolling then handles it,
+     so it cannot cover Save and cannot hang off the side. Everywhere else -
+     the Due Date field, the Time field - it still floats exactly as before,
+     which is why the old path is kept rather than replaced. */
+  var rem2Host = null;
+  try {
+    if (anchorEl && anchorEl.closest) {
+      var r2 = anchorEl.closest('.ea-row');
+      if (r2) rem2Host = r2.querySelector('.rem2-exact');
+    }
+  } catch (e) { rem2Host = null; }
+
+  if (rem2Host) {
+    rem2Host.appendChild(panel);
+    panel.style.position = 'static';
+    panel.style.left = '';
+    panel.style.top = '';
+    /* no measuring, no clamping: it is in the flow now */
+    return;
+  }
+
   document.body.appendChild(panel);
 
   var rect = anchorEl.getBoundingClientRect();
@@ -35122,6 +35493,16 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
 
     for (var i = 0; i < list.length; i++) {
       var alarm = list[i];
+      /* ================================================ CARD 122, 2026-12-02
+         Only DATED alarms get a chip. The redesigned Reminder row stores the
+         relative reminders ("1 hour before") in this same list as
+         kind:'offset' records with no date - the chips at the top of the panel
+         are their display. Drawing them here threw
+         "Cannot read properties of undefined (reading 'split')" out of
+         formatDate, because an offset alarm has no date to format.
+         Found by reading the thrown error's line number, not by guessing. */
+      if (alarm && alarm.kind && alarm.kind !== 'at') continue;
+      if (!alarm || !alarm.date) continue;
 
       var chip = document.createElement('div');
       chip.className = 'alc';
@@ -45876,6 +46257,19 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
         else if (n.querySelector) pop = n.querySelector(SEL);
         if (!pop) continue;
         (function (el) {
+          /* ============================================ CARD 122, 2026-12-02
+             A pop-up that lives INSIDE the Reminder panel is not a pop-up any
+             more - it is a block in the row, and re-placing it is what put the
+             calendar back over the Save button.
+
+             FOUND BY MEASUREMENT, not by reading: after appending the picker
+             into .rem2-exact and setting position:static, the page still
+             reported parentTag=BODY and inline position "fixed". This observer
+             watches document.body subtree:true and re-centres every .tp2 it
+             sees, so it moved the panel back out. Asking the page which rules
+             applied (.tp2 -> absolute, my .rem2-exact rule -> static) is what
+             named it; three greps for "fixed" had found nothing. */
+          if (el.closest && el.closest('.rem2-exact')) return;
           if (el.classList.contains('dp2') || el.classList.contains('rp2') ||
               el.classList.contains('tp2')) {
             oneMonth(el);
