@@ -6992,6 +6992,62 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
 /* the chips: one tap each, NOTHING ever disabled - the old lead dropdown was
    disabled:true / opacity .45 whenever the mode read "No reminder", which was
    its own default, so it was always locked when you first looked */
+/* CARD 130 - the hide button, when the Alarms tab is overriding it. Struck
+   through and dimmed, so a control that cannot act does not look as though it
+   has acted. The title attribute carries the full sentence. */
+.modal .ea .ea-row .alc-hide[data-overridden="1"]{
+  opacity:.55 !important; text-decoration:line-through !important;
+}
+.modal .ea .ea-row .alc-hide[data-overridden="1"]::after{
+  content:'!'; display:inline-block; margin-left:4px;
+  color:#e8b84a; font-weight:800; text-decoration:none;
+}
+
+/* =============================================================== CARD 132
+   Operator, 2026-12-02, with a crop of the row showing just the word "Off":
+   "i am reffering to instead of off, t would be a toggle"
+
+   THIRD READING, and the right one. The word "Off" IS REPLACED BY the switch -
+   not joined by one. When nothing is set the row shows a switch and no text at
+   all. Press it and the section opens.
+
+   My two wrong readings, for the record: (1) a switch meaning "a reminder is
+   set", which rewrote the summary wording; (2) a switch sitting BESIDE the
+   word. Both kept a text label they did not want. */
+.modal .ea .ea-row .rem2-pill{
+  display:inline-flex !important; align-items:center !important; gap:9px !important;
+  /* with nothing set the pill is JUST the switch - no border, no padding, so
+     it does not read as a button wrapped round a switch */
+  background:transparent !important; border:none !important;
+  padding:0 !important; min-width:0 !important;
+}
+.modal .ea .ea-row .rem2-sw{
+  position:relative; display:inline-block; width:42px; height:24px;
+  border-radius:12px; background:#2e323a; border:1px solid #3a4150;
+  vertical-align:middle; flex:0 0 auto; cursor:pointer;
+  transition:background .15s, border-color .15s;
+}
+.modal .ea .ea-row .rem2-sw::after{
+  content:''; position:absolute; left:2px; top:2px; width:18px; height:18px;
+  border-radius:50%; background:#9aa1ab;
+  transition:left .15s, background .15s;
+}
+.modal .ea .ea-row .rem2-pill[data-open="1"] .rem2-sw{
+  background:#60a5fa; border-color:#60a5fa;
+}
+.modal .ea .ea-row .rem2-pill[data-open="1"] .rem2-sw::after{
+  left:21px; background:#07152a;
+}
+/* the summary appears ONLY when something is actually set */
+.modal .ea .ea-row .rem2-sum{
+  font-size:11.5px !important; color:#e6e8ec !important;
+  background:#16181c !important; border:1px solid #2e323a !important;
+  border-radius:15px !important; padding:5px 11px !important;
+  white-space:nowrap !important;
+}
+.modal .ea .ea-row .rem2-pill[data-on="1"] .rem2-sum{ border-color:#60a5fa !important }
+.modal .ea .ea-row .rem2-sum:empty{ display:none !important }
+
 .modal .ea .ea-row .rem2-chips{
   /* ============================================================== CARD 128d
      Operator, 2026-12-02: "i like the 1 row short table but i want the 1 week
@@ -7513,7 +7569,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-02 20:38</span>
+    <span id="buildStamp">build 2026-12-02 23:23</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -19684,7 +19740,21 @@ function firstConnect(remote, rAt, lAt) {
       bits.push(rel.length + ' reminders');
     }
     if (ex.length) bits.push(ex.length + (ex.length === 1 ? ' alarm' : ' alarms'));
-    pill.textContent = bits.length ? '\u23F0 ' + bits.join(' \u00B7 ') : 'Off';
+    /* CARD 132 - the word "Off" is REPLACED by the switch. With nothing set
+       the row shows the switch alone; the summary pill appears only once a
+       reminder exists, and is left empty (and hidden by CSS) otherwise. */
+    var sw = pill.querySelector('.rem2-sw');
+    if (!sw) {
+      while (pill.firstChild) pill.removeChild(pill.firstChild);
+      sw = document.createElement('span');
+      sw.className = 'rem2-sw';
+      sw.setAttribute('role', 'switch');
+      pill.appendChild(sw);
+      pill.appendChild(document.createElement('span')).className = 'rem2-sum';
+    }
+    var sum = pill.querySelector('.rem2-sum');
+    if (sum) sum.textContent = bits.length ? '\u23F0 ' + bits.join(' \u00B7 ') : '';
+    sw.setAttribute('aria-checked', pill.getAttribute('data-open') === '1' ? 'true' : 'false');
     pill.setAttribute('data-on', bits.length ? '1' : '');
   }
 
@@ -19871,7 +19941,17 @@ function firstConnect(remote, rAt, lAt) {
 
   var base = window.editActivity;
   if (typeof base === 'function') {
-    window.editActivity = function (id) {
+      /* CARD 131 - publish the patcher at CLOSURE level, not inside
+     patch() itself: a publish inside the function only runs once the
+     function has already been called, so the repair watcher found
+     `undefined` and silently did nothing. Proven by watching it fail. */
+  window.__rem2Patch = patch;
+  window.editActivity = function (id) {
+    /* CARD 131 - remember WHICH task is being edited. patch(id) needs it, and
+       neither __editingId nor a data attribute on the dialog existed - checked,
+       not assumed - so the repair watcher had no id to pass and silently gave
+       up after detecting the miss. */
+    try { window.__lastEditId = id; } catch (e) {}
       var r = base.apply(this, arguments);
       setTimeout(function () { patch(id); }, 30);
       return r;
@@ -21475,7 +21555,12 @@ function firstConnect(remote, rAt, lAt) {
 
   var base = window.editActivity;
   if (typeof base === 'function') {
-    window.editActivity = function (id) {
+      /* CARD 131 - publish the patcher at CLOSURE level, not inside
+     patch() itself: a publish inside the function only runs once the
+     function has already been called, so the repair watcher found
+     `undefined` and silently did nothing. Proven by watching it fail. */
+  window.__noteBoxPatch = patch;
+  window.editActivity = function (id) {
       var r = base.apply(this, arguments);
       setTimeout(function () { patch(id); wireSave(id); }, 40);
       return r;
@@ -23311,7 +23396,12 @@ function firstConnect(remote, rAt, lAt) {
 
   var base = window.editActivity;
   if (typeof base === 'function') {
-    window.editActivity = function (id) {
+      /* CARD 131 - publish the patcher at CLOSURE level, not inside
+     patch() itself: a publish inside the function only runs once the
+     function has already been called, so the repair watcher found
+     `undefined` and silently did nothing. Proven by watching it fail. */
+  window.__alarmsPatch = patch;
+  window.editActivity = function (id) {
       var r = base.apply(this, arguments);
       setTimeout(function () { patch(id); }, 60);
       return r;
@@ -35739,6 +35829,30 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
       hide.type = 'button';
       hide.className = 'alc-hide';
       hide.title = 'Keep this alarm off the calendar';
+      /* ============================================================= CARD 130
+         Operator, 2026-12-02: "clicking hide from calender still not hiding the
+         task from calender" - reported AFTER they had themselves confirmed the
+         rule that "Show alarms" overrides the hide.
+
+         Both are true at once, and that is the whole problem: with "Show
+         alarms" selected the button lights up, the flag IS saved, and the task
+         stays on the calendar anyway - with NOTHING on screen saying why.
+         REPRODUCED on build 2026-12-02 20:38 by pressing the real button:
+
+           Native setting  -> lit, hideTask:true, calendar 1 -> 0   (works)
+           Show alarms ON  -> lit, hideTask:true, calendar 1 -> 1   (no effect)
+
+         The planner knows exactly why and never said so. A control that reports
+         success and does nothing is worse than one that refuses. So when the
+         override is active the button says what is actually happening. */
+      try {
+        if (window.__alarmsModeShowsAll && window.__alarmsModeShowsAll()) {
+          hide.setAttribute('data-overridden', '1');
+          hide.title = 'Not hiding right now - the Alarms tab is set to '
+                     + '"Show alarms", which shows every alarm on the calendar. '
+                     + 'Switch it to "Native settings" for this to take effect.';
+        }
+      } catch (e) {}
       hide.innerHTML = 'hide from<br>calendar';
       /* ========================================================= CARD 91, 2026-11-23
          Operator: "I had the feature in the task inside of it hide alerts from
@@ -45702,6 +45816,90 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     window.addEventListener('beforeunload', function () { try { take('closing', true); } catch (e) {} });
   }
   start();
+})();
+
+/* =============================================================== CARD 131
+   Operator, 2026-12-02: "the same problem came back, when I start a new tab,
+   the reminder is not there?" - with a screenshot showing the bare square AND
+   the "Text style" row, the same signature as card 123.
+
+   Card 123's fix IS live and working (its check passes against the live URL),
+   so this is a DIFFERENT cause with the same symptom. Four theories were
+   measured and ruled out, none reproduced it:
+     - a second browser tab on the same planner      -> patched correctly
+     - a task with no reminder set at all            -> patched correctly
+     - four consecutive opens of the same task       -> patched correctly
+     - a cold load throttled 6x CPU / slow network   -> patched correctly
+
+   What they all share: the three patchers run ONCE each, on 20/30/60ms timers,
+   and every one of them returns silently when `document.querySelector('.modal
+   .ea')` is null - i.e. when the dialog is not in the DOM yet. Nothing ever
+   tries again. Any delay that pushes the dialog past 60ms loses the row
+   permanently for that open, which is exactly what they see.
+
+   Rather than guess which delay it is, this WATCHES: whenever an editor is on
+   screen whose Reminder row is still raw, it runs the patchers again. It is
+   idempotent (each patcher's own guard stops double-patching) and it stops as
+   soon as the row is patched, so it costs nothing in the normal case.
+
+   It also records the miss, so if it ever happens again the planner can say
+   WHY rather than needing another round of guessing. */
+(function () {
+  var tries = 0;
+
+  function rowIsRaw() {
+    var ea = document.querySelector('.modal .ea');
+    if (!ea) return false;                   /* no editor open - nothing to do */
+    var rows = ea.querySelectorAll('.ea-row'), i, l;
+    for (i = 0; i < rows.length; i++) {
+      l = rows[i].querySelector('.ea-label');
+      if (l && (l.textContent || '').trim() === 'Reminder') {
+        return !rows[i].querySelector('.rem2-pill');
+      }
+    }
+    return false;                            /* no Reminder row at all yet */
+  }
+
+  function repair() {
+    if (!rowIsRaw()) { tries = 0; return; }
+    tries++;
+    if (tries > 40) return;                  /* ~10s, then stop trying */
+    /* patch(id) needs the TASK ID. Calling it with no argument is why the
+       first version of this watcher detected the miss (it logged one) and then
+       repaired nothing - proven by calling __rem2Patch('zrmTask') by hand and
+       watching the pill appear. The id of the task being edited is the one the
+       dialog is bound to. */
+    var id = null;
+    try {
+      id = (window.__editingId !== undefined && window.__editingId !== null)
+           ? window.__editingId : null;
+      if (id === null) {
+        var dlg = document.querySelector('.modal .ea');
+        if (dlg && dlg.dataset && dlg.dataset.nodeId) id = dlg.dataset.nodeId;
+      }
+      if (id === null && window.__lastEditId) id = window.__lastEditId;
+    } catch (e) { id = null; }
+    if (id === null) return;                 /* nothing safe to re-patch */
+    try {
+      if (window.__rem2Patch) window.__rem2Patch(id);
+      if (window.__noteBoxPatch) window.__noteBoxPatch(id);
+      if (window.__alarmsPatch) window.__alarmsPatch(id);
+    } catch (e) {}
+    /* the patchers are wrapped onto editActivity, so the most reliable way to
+       re-run them is to fire the same timers they use */
+    /* the three published patchers above are the whole repair - there is no
+       separate rebuild helper, and calling a name that does not exist would
+       have made this watcher silently do nothing. */
+    if (tries === 1) {
+      try {
+        window.__remMissLog = window.__remMissLog || [];
+        window.__remMissLog.push({ at: new Date().toISOString(),
+                                   ua: navigator.userAgent.slice(0, 60) });
+      } catch (e) {}
+    }
+  }
+
+  setInterval(repair, 250);
 })();
 
 /* ===== m200: A STALE COPY CANNOT HIDE - operator 2026-09-20 =====
