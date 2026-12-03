@@ -7641,7 +7641,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-03 12:52 TEST</span>
+    <span id="buildStamp">build 2026-12-03 16:36 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -14495,12 +14495,46 @@ function surfaceArrivals() {
   }
 
   window.editActivity = function (id) {
+    /* ================================================================ CARD 137
+       ONE EDIT WINDOW PER TASK.
+
+       Operator, 2026-12-03: "I made a new task ... it looks like it's flickering
+       between different things that open up ... and the reminder does still
+       have a check mark."
+
+       MEASURED: ONE double-click on an empty calendar spot called this TWICE
+       for the same new task, 215ms apart - once from the create handler
+       (~17788, after 50ms) and again from the older add handler (~36164,
+       after 260ms), which finds "an empty task, whoever made it" and opens
+       it again. Two windows faded in on top of each other. Every patcher
+       asks for the FIRST '.modal .ea', so the window underneath got the
+       toggle and notes box, and the one ON TOP - the one they see - stayed
+       raw: plain checkbox, plain notes box.
+
+       Every earlier test opened an EXISTING task, which goes through only one
+       handler, so this never showed.
+
+       Rule: if a window for this task is already open AND VISIBLE, a second
+       request does nothing. A hidden or detached leftover does not count, so
+       it can never stop a real open. */
+    try {
+      var __open = document.querySelectorAll('.modal .ea[data-edit-id]'), __i;
+      for (__i = 0; __i < __open.length; __i++) {
+        if (__open[__i].getAttribute('data-edit-id') !== String(id)) continue;
+        if (!__open[__i].isConnected) continue;
+        if (!__open[__i].getClientRects().length) continue;
+        var __bd = __open[__i].closest('.modal-backdrop');
+        if (__bd && getComputedStyle(__bd).display === 'none') continue;
+        return;                                  /* already open - nothing to do */
+      }
+    } catch (e) {}
     var f = window.findNode(id);
     if (!f || !f.node) return;
     var node = f.node;
 
     var body = document.createElement('div');
     body.className = 'ea';
+    body.setAttribute('data-edit-id', String(id));
 
     // Where this task lives in the priority tree, so a subtask is never edited
     // without knowing what it belongs to.
