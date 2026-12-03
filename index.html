@@ -6992,7 +6992,35 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
 /* the chips: one tap each, NOTHING ever disabled - the old lead dropdown was
    disabled:true / opacity .45 whenever the mode read "No reminder", which was
    its own default, so it was always locked when you first looked */
-.modal .ea .ea-row .rem2-chips{ display:flex; flex-wrap:wrap; gap:6px }
+.modal .ea .ea-row .rem2-chips{
+  /* ============================================================== CARD 128d
+     Operator, 2026-12-02: "i like the 1 row short table but i want the 1 week
+     before as well. 2 rows are accepatble too".
+
+     So: the SHORT labels they liked, nothing hidden behind a swipe, and up to
+     two rows. MEASURED with short labels at their 572px window: the nine chips
+     total 421px against a 298px row - one row cannot hold them all, and 1w was
+     exactly what fell off. Wrapping to two rows shows all nine with no
+     scrolling at any width from a phone upward.
+
+     Natural widths (not stretched thirds) keep them small - "15m" stays narrow
+     while "On time" takes the room it needs. */
+  /* MEASURED: with a plain wrap the split drifts with the window - 4/5 on a
+     phone, 6/3 at 572, 7/2 at 704, 9/0 on a desktop - so the row never looks
+     deliberate. A 5-column grid fixes it at 5 + 4 everywhere, which is the
+     tidiest even split of nine over two rows. max-content keeps each column at
+     its own width instead of stretching to a fifth of the row. */
+  display:grid !important;
+  grid-template-columns:repeat(5, max-content) !important;
+  justify-content:start !important;
+  gap:5px !important;
+  overflow:visible !important;
+}
+.modal .ea .ea-row .rem2-chip{
+  flex:0 0 auto !important; white-space:nowrap !important;
+  padding:5px 10px !important; font-size:11px !important;
+  border-radius:13px !important; text-align:center !important;
+}
 .modal .ea .ea-row .rem2-chip{
   background:#16181c; border:1px solid #2e323a; border-radius:15px;
   padding:6px 11px; font:inherit; font-size:11.5px; color:#9aa1ab;
@@ -7485,7 +7513,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-02 18:32</span>
+    <span id="buildStamp">build 2026-12-02 20:38</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -19629,16 +19657,27 @@ function firstConnect(remote, rAt, lAt) {
     return out;
   }
 
-  var LEADSET = [[0, 'On time'], [15, '15 min'], [30, '30 min'], [60, '1 hour'],
-                 [120, '2 hours'], [180, '3 hours'], [1440, '1 day'],
-                 [2880, '2 days'], [10080, '1 week']];
+  /* CARD 128c - SHORT LABELS so a single horizontal row holds more of them
+     before anything is hidden behind a swipe. The summary pill and the "before"
+     wording are built from LEADSET[i][1] too, so this shortens those as well -
+     checked below. "On time" keeps its words; "0" would mean nothing. */
+  /* Third column = the LONG wording, for places with room to say it.
+     MEASURED: shortening the chips alone made the summary read "1h before"
+     instead of "1 hour before", because both were built from the same column.
+     The chip stays short; the sentence stays readable. */
+  var LEADSET = [[0, 'On time', 'On time'], [15, '15m', '15 minutes'],
+                 [30, '30m', '30 minutes'], [60, '1h', '1 hour'],
+                 [120, '2h', '2 hours'], [180, '3h', '3 hours'],
+                 [1440, '1d', '1 day'],
+                 [2880, '2d', '2 days'], [10080, '1w', '1 week']];
 
   function syncPill() {
     var rel = chosenLeads(), ex = exactAlarms(), bits = [];
     if (rel.length === 1) {
       for (var i = 0; i < LEADSET.length; i++) {
         if (LEADSET[i][0] === rel[0]) {
-          bits.push(rel[0] === 0 ? 'On time' : LEADSET[i][1] + ' before');
+          bits.push(rel[0] === 0 ? 'On time'
+                    : (LEADSET[i][2] || LEADSET[i][1]) + ' before');
         }
       }
     } else if (rel.length > 1) {
@@ -19753,6 +19792,28 @@ function firstConnect(remote, rAt, lAt) {
     e.preventDefault();
     panel.hidden = !panel.hidden;
     pill.setAttribute('data-open', panel.hidden ? '' : '1');
+    /* ============================================================= CARD 127
+       Operator, 2026-12-02: "also when I click on reminders, it shouldn't keep
+       showing the calender."
+
+       MEASURED on build 2026-12-02 18:32: pressing the pill to CLOSE the panel
+       only sets panel.hidden - the date picker inside stays mounted at its full
+       397px. Reopening the panel therefore reveals it still open, so the
+       calendar appears without ever pressing "+". Reproduced: open=false after
+       the first click, open=TRUE (h=397) after closing and reopening.
+
+       Closing the panel dismisses the picker, so the row always comes back to
+       its resting state: the chips and the "+" button, calendar only on
+       request. */
+    if (panel.hidden) {
+      try {
+        var host = panel.querySelector('.rem2-exact');
+        var open = host ? host.querySelectorAll('.tp2') : [];
+        for (var pi = 0; pi < open.length; pi++) {
+          if (open[pi].parentNode) open[pi].parentNode.removeChild(open[pi]);
+        }
+      } catch (_) {}
+    }
     if (!panel.hidden && window.__alRepaint) {
       try { window.__alRepaint(); } catch (_) {}
     }
