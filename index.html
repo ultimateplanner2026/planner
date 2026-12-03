@@ -7569,7 +7569,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-02 23:23</span>
+    <span id="buildStamp">build 2026-12-02 23:54</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -45863,7 +45863,12 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   function repair() {
     if (!rowIsRaw()) { tries = 0; return; }
     tries++;
-    if (tries > 40) return;                  /* ~10s, then stop trying */
+    /* CARD 133 - was `if (tries > 40) return;`, i.e. it gave up after ~10
+       seconds and never tried again for that open. The operator reported the
+       blank row STILL happening after the watcher shipped, so a bounded retry
+       is not enough: if the row is raw it is raw, however long the dialog has
+       been sitting there. The loop costs one querySelector every 250ms and
+       stops the instant the row is patched, so there is nothing to bound. */
     /* patch(id) needs the TASK ID. Calling it with no argument is why the
        first version of this watcher detected the miss (it logged one) and then
        repaired nothing - proven by calling __rem2Patch('zrmTask') by hand and
@@ -45879,7 +45884,24 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       }
       if (id === null && window.__lastEditId) id = window.__lastEditId;
     } catch (e) { id = null; }
-    if (id === null) return;                 /* nothing safe to re-patch */
+    /* CARD 133 - a null id used to abort the repair entirely. __lastEditId is
+       only set by the wrapper, so any path that opens the editor WITHOUT going
+       through it left the watcher unable to act - the row stayed raw forever.
+       Fall back to the task the dialog is actually showing: match its title
+       against the tree. Measured: this is the only id source that exists when
+       the wrapper has not run. */
+    if (id === null) {
+      try {
+        var t = document.querySelector('.modal .ea input[type=text], .modal .ea .ea-title input');
+        var want = t && t.value ? String(t.value).trim() : null;
+        if (want && window.walkTree) {
+          window.walkTree(function (n) {
+            if (id === null && n && String(n.title || '').trim() === want) id = n.id;
+          });
+        }
+      } catch (e) {}
+    }
+    if (id === null) return;                 /* genuinely nothing to patch */
     try {
       if (window.__rem2Patch) window.__rem2Patch(id);
       if (window.__noteBoxPatch) window.__noteBoxPatch(id);
