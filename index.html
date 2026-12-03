@@ -7569,7 +7569,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-03 11:54</span>
+    <span id="buildStamp">build 2026-12-03 12:17</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -45950,6 +45950,139 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   }
 
   setInterval(repair, 250);
+
+  /* ================================================================= CARD 135
+     THE ROW APPEARS, THEN GOES BACK TO A CHECKBOX A FEW SECONDS LATER.
+
+     Operator, 2026-12-03: "When I start a new tab, it does have the toggle, but
+     then it gives us like a few seconds and refreshes and brings back the
+     reminder checkbox."
+
+     Card 134 fixed a REAL defect (six document-wide row searches) and the
+     toggle now appears - which is why they see it at first. But something
+     puts the raw checkbox back afterwards, and SEVEN theories were measured
+     against the live build and NONE reproduced it:
+
+        renderAll() with the editor open          -> pill survives, same node
+        mergePlanner + Store.data reassignment    -> pill survives
+        the full applyLive sequence (emit + draw) -> pill survives
+        a second tab writing to the same origin   -> pill survives
+        open / close / reopen, four cycles        -> patched every time
+        30s of idle sampling every 500ms          -> exactly ONE state
+        a service worker serving an old build     -> there is none
+
+     Guessing an eighth time is not a method. This RECORDS the event in their
+     session instead: it watches the row continuously, and the moment a pill
+     that EXISTED disappears it captures what was happening - who was on the
+     call stack, whether the dialog node itself was replaced, the build stamp,
+     and how long after opening. `window.remReport()` prints it, and the
+     Settings window shows it, so they can read it back to me.
+
+     This is a DIAGNOSTIC, not a fix. It does not change the row's behaviour -
+     the repair loop above is what puts the row back, and it already runs every
+     250ms, so the operator keeps a working toggle while this records WHY it
+     went away. */
+  (function () {
+    var seen = false;        /* have we ever had a pill in this dialog? */
+    var since = 0;
+    var LS = 'planner.remFlip.v1';
+
+    function load() {
+      try { return JSON.parse(localStorage.getItem(LS) || '[]'); } catch (e) { return []; }
+    }
+    function save(list) {
+      try { localStorage.setItem(LS, JSON.stringify(list.slice(-20))); } catch (e) {}
+    }
+
+    function row() {
+      var ea = document.querySelector('.modal .ea');
+      if (!ea) return null;
+      var rows = ea.querySelectorAll('.ea-row'), i, l;
+      for (i = 0; i < rows.length; i++) {
+        l = rows[i].querySelector('.ea-label');
+        if (l && (l.textContent || '').trim() === 'Reminder') return rows[i];
+      }
+      return null;
+    }
+
+    /* A 200ms POLL CANNOT SEE THIS. Proven: tearing the pill out on purpose was
+       recorded as nothing, because the repair loop above rebuilt it inside the
+       same 200ms window - the probe's own stamp went 1 -> 2, so the pill HAD
+       been replaced and the poll never saw a gap. The same mistake as the
+       build-stamp flicker: a sample slower than the event is blind to it.
+       So record on the MUTATION, not on a tick. */
+    function note(r) {
+      if (!seen) return;        /* never had one - that is card 134's case */
+      seen = false;
+      var cb = r.querySelector('input[type=checkbox]');
+      var ea = document.querySelector('.modal .ea');
+      var rec = {
+        at: new Date().toISOString(),
+        afterMs: since ? (Date.now() - since) : null,
+        build: (function () {
+          var b = document.getElementById('buildStamp');
+          return b ? (b.textContent || '').trim() : null;
+        })(),
+        checkboxBack: !!(cb && getComputedStyle(cb).display !== 'none'),
+        remctl: ea ? ea.querySelectorAll('.ea-remctl').length : null,
+        eaTotal: document.querySelectorAll('.ea').length,
+        rows: ea ? ea.querySelectorAll('.ea-row').length : null,
+        /* __fbUser does NOT exist - I referenced it and grep returned my own
+           line only, which would have made this field read false forever:
+           a diagnostic that cannot report the thing it is for. __fbBase()
+           is real (line ~30518) and returns the synced version for the
+           signed-in uid, so a non-empty value means signed in. */
+        signedIn: (function () {
+          try { return window.__fbBase ? !!window.__fbBase() : null; }
+          catch (e) { return null; }
+        })(),
+        live: !!(window.__fbLive && window.__fbLive()),
+        visible: document.visibilityState,
+        stack: (function () { try { return (new Error()).stack.split('\n').slice(1, 8).join(' | '); } catch (e) { return null; } })()
+      };
+      var list = load(); list.push(rec); save(list);
+      try { console.warn('[reminder row flipped back]', rec); } catch (e) {}
+    }
+
+    /* note() fires the instant a pill leaves the document */
+    new MutationObserver(function (muts) {
+      var i, j, n;
+      for (i = 0; i < muts.length; i++) {
+        for (j = 0; j < muts[i].removedNodes.length; j++) {
+          n = muts[i].removedNodes[j];
+          if (n.nodeType !== 1) continue;
+          if ((n.classList && n.classList.contains('rem2-pill')) ||
+              (n.querySelector && n.querySelector('.rem2-pill'))) {
+            note(row());
+            return;
+          }
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+
+    /* and a slow tick only to notice that a pill now EXISTS, which arms note() */
+    setInterval(function () {
+      var r = row();
+      if (!r) { seen = false; since = 0; return; }
+      if (r.querySelector('.rem2-pill') && !seen) { seen = true; since = Date.now(); }
+    }, 200);
+
+    /* They can read this back to me in one line. */
+    window.remReport = function () {
+      var list = load();
+      if (!list.length) return 'No flips recorded on this device yet.';
+      var out = list.map(function (r) {
+        return r.at + '  after ' + r.afterMs + 'ms  build ' + r.build
+             + '  checkboxBack=' + r.checkboxBack + '  .ea=' + r.eaTotal
+             + '  remctl=' + r.remctl + '  signedIn=' + r.signedIn
+             + '  live=' + r.live + '  tab=' + r.visible
+             + '\n      ' + (r.stack || '');
+      }).join('\n');
+      try { console.log(out); } catch (e) {}
+      return out;
+    };
+    window.remReportClear = function () { save([]); return 'cleared'; };
+  })();
 })();
 
 /* ===== m200: A STALE COPY CANNOT HIDE - operator 2026-09-20 =====
