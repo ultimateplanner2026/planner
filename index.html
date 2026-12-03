@@ -7086,6 +7086,42 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
 .modal .ea .ea-row .rem2-chip[data-on="1"]{
   background:#60a5fa; color:#07152a; border-color:#60a5fa; font-weight:700;
 }
+/* CARD 138 - the alarm sound line and its pop-up, inside the Reminder panel.
+   A BLOCK in the panel, never a floating layer, like the panel itself. */
+.modal .ea .ea-row .rem2-snd{
+  display:flex; width:100%; align-items:center; justify-content:space-between;
+  gap:8px; margin:0 0 11px; padding:8px 10px; box-sizing:border-box;
+  background:#16181c; border:1px solid #2e323a; border-radius:7px;
+  font:inherit; font-size:12px; color:#9aa1ab; text-align:left; cursor:pointer;
+}
+.modal .ea .ea-row .rem2-snd b{ color:#e6e8ec }
+.modal .ea .ea-row .rem2-snd .rem2-sndgo{ color:#60a5fa; font-weight:700; white-space:nowrap }
+.modal .ea .ea-row .rem2-snd[data-open="1"]{ border-color:#60a5fa }
+.modal .ea .ea-row .rem2-sndpop{
+  background:#23262e; border:1px solid #3a4150; border-radius:9px;
+  padding:10px; margin:-5px 0 11px;
+}
+.modal .ea .ea-row .rem2-sndpop .rem2-sndlist{
+  display:flex; flex-wrap:wrap; gap:6px; margin-bottom:9px;
+}
+.modal .ea .ea-row .rem2-sndpop .rem2-chip{ padding:6px 11px !important; font-size:12px !important }
+.modal .ea .ea-row .rem2-sndrow{
+  display:flex; width:100%; align-items:center; justify-content:space-between;
+  padding:8px 10px; box-sizing:border-box; background:#16181c;
+  border:1px solid #2e323a; border-radius:7px; font:inherit; font-size:12px;
+  color:#e6e8ec; cursor:pointer;
+}
+.modal .ea .ea-row .rem2-sndrow span:last-child{ font-weight:700; color:#6b7280 }
+.modal .ea .ea-row .rem2-sndrow[data-on="1"] span:last-child{ color:#86d38f }
+.modal .ea .ea-row .rem2-sndfoot{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  margin-top:9px; font-size:11px; color:#9aa1ab;
+}
+.modal .ea .ea-row .rem2-sndfoot b{ color:#e6e8ec }
+.modal .ea .ea-row .rem2-snddone{
+  background:#60a5fa; color:#07152a; border:none; border-radius:7px;
+  padding:7px 16px; font:inherit; font-size:12px; font-weight:700; cursor:pointer;
+}
 .modal .ea .ea-row .rem2-exact .al-wrap{
   flex-direction:column !important; align-items:stretch !important;
   width:auto !important; max-width:100% !important; min-width:0 !important;
@@ -7569,7 +7605,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-03 16:36</span>
+    <span id="buildStamp">build 2026-12-03 17:53</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -19886,11 +19922,96 @@ function firstConnect(remote, rAt, lAt) {
         e.preventDefault();
         pending.mode = m[0];
         writeLeads(chosenLeads());
-        paintSeg(); syncPill();
+        paintSeg(); syncPill(); paintSndLine();
       });
       seg.appendChild(b);
     });
   }
+
+  /* ---- CARD 138: which sound every alarm plays, changed in a pop-up ---- */
+  var sndLine = document.createElement('button');
+  sndLine.type = 'button';
+  sndLine.className = 'rem2-snd';
+  var sndPop = document.createElement('div');
+  sndPop.className = 'rem2-sndpop';
+  sndPop.hidden = true;
+  function sndChoice() {
+    return window.plannerSoundChoice ? window.plannerSoundChoice()
+      : { id: 'rise', name: 'Marimba rise', louder: true };
+  }
+  function paintSndLine() {
+    var c = sndChoice();
+    while (sndLine.firstChild) sndLine.removeChild(sndLine.firstChild);
+    var l = document.createElement('span');
+    l.appendChild(document.createTextNode('♪ Sound: '));
+    var b = document.createElement('b'); b.textContent = c.name; l.appendChild(b);
+    if (c.louder) l.appendChild(document.createTextNode(' · gets louder'));
+    var go = document.createElement('span');
+    go.className = 'rem2-sndgo';
+    go.textContent = sndPop.hidden ? 'Change ▾' : 'Close ▴';
+    sndLine.appendChild(l); sndLine.appendChild(go);
+    sndLine.setAttribute('data-open', sndPop.hidden ? '' : '1');
+    /* only Sound plays a sound - Vibrate and Silent have nothing to pick */
+    var show = (pending.mode === 'off' ? 'sound' : pending.mode) === 'sound';
+    sndLine.hidden = !show;
+    if (!show) sndPop.hidden = true;
+  }
+  function paintSndPop() {
+    while (sndPop.firstChild) sndPop.removeChild(sndPop.firstChild);
+    var c = sndChoice();
+    var hd = document.createElement('p');
+    hd.className = 'rem2-head';
+    hd.textContent = 'Alarm sound · tap one to hear it';
+    var list = document.createElement('div');
+    list.className = 'rem2-sndlist';
+    (window.plannerSounds || []).forEach(function (s) {
+      var x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'rem2-chip';
+      x.textContent = s.name;
+      if (s.id === c.id) x.setAttribute('data-on', '1');
+      x.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (window.plannerSetSound) window.plannerSetSound(s.id, null);
+        if (window.plannerPreviewSound) window.plannerPreviewSound(s.id, sndChoice().louder);
+        paintSndPop(); paintSndLine();
+      });
+      list.appendChild(x);
+    });
+    var lo = document.createElement('button');
+    lo.type = 'button';
+    lo.className = 'rem2-sndrow';
+    lo.setAttribute('data-on', c.louder ? '1' : '');
+    lo.appendChild(document.createElement('span')).textContent = 'Start quiet, get louder';
+    lo.appendChild(document.createElement('span')).textContent = c.louder ? 'ON' : 'OFF';
+    lo.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (window.plannerSetSound) window.plannerSetSound(null, !sndChoice().louder);
+      paintSndPop(); paintSndLine();
+    });
+    var foot = document.createElement('div');
+    foot.className = 'rem2-sndfoot';
+    var msg = document.createElement('span');
+    msg.appendChild(document.createTextNode('Changes the sound for '));
+    msg.appendChild(document.createElement('b')).textContent = 'all';
+    msg.appendChild(document.createTextNode(' your alarms.'));
+    var done = document.createElement('button');
+    done.type = 'button';
+    done.className = 'rem2-snddone';
+    done.textContent = 'Done';
+    done.addEventListener('click', function (e) {
+      e.preventDefault();
+      sndPop.hidden = true; paintSndLine();
+    });
+    foot.appendChild(msg); foot.appendChild(done);
+    sndPop.appendChild(hd); sndPop.appendChild(list); sndPop.appendChild(lo); sndPop.appendChild(foot);
+  }
+  sndLine.addEventListener('click', function (e) {
+    e.preventDefault();
+    sndPop.hidden = !sndPop.hidden;
+    if (!sndPop.hidden) paintSndPop();
+    paintSndLine();
+  });
 
   /* ---- the exact-time section: the "+" and the chips it already makes --- */
   var h2 = document.createElement('p');
@@ -19904,6 +20025,7 @@ function firstConnect(remote, rAt, lAt) {
 
   container.appendChild(pill);
   panel.appendChild(h0); panel.appendChild(seg);
+  panel.appendChild(sndLine); panel.appendChild(sndPop);
   panel.appendChild(h1); panel.appendChild(chipWrap);
   panel.appendChild(h2); panel.appendChild(exactHost);
   panel.appendChild(note);
@@ -19941,7 +20063,7 @@ function firstConnect(remote, rAt, lAt) {
     }
   });
 
-  paintSeg(); paintChips(); syncPill();
+  paintSeg(); paintChips(); syncPill(); paintSndLine();
   window.__rem2Sync = function () { paintChips(); syncPill(); };
 
   /* The two <select> elements are gone, so their change listeners go with
@@ -23014,13 +23136,111 @@ function firstConnect(remote, rAt, lAt) {
       if (!ctx) unlock();
       r.state = ctx ? ctx.state : 'no context';
       window.plannerBeep();
-      r.said = 'six chirps should play now';
+      r.said = 'your alarm sound should play now';
       r.ready = window.plannerAudioReady ? window.plannerAudioReady() : '?';
     } catch (e) { r.error = String(e).slice(0, 60); }
     try {
-      if (window.toast) window.toast('Alarm sound test - you should hear six chirps.', 'ok');
+      if (window.toast) window.toast('Alarm sound test - you should hear your alarm sound.', 'ok');
     } catch (e) { }
     return r;
+  };
+
+
+  /* ============================================================== CARD 138
+     Operator, 2026-12-03: "the one right now is really bad, can you give me
+     options" ... "i liked a bunch can you have it as an options for picking n
+     the alarm" ... "B approved. 1. no, only in the pop up."
+
+     ONE sound for every alarm (reminders, the repeat nags and the focus timer
+     all go through plannerBeep). Chosen from a pop-up inside the task's
+     Reminder panel; kept in Store.data.settings so it follows them to every
+     device. The ten sounds are the ten they liked on the Sound Picker page,
+     built from tones so nothing has to download. */
+  var master = null, live = [];
+  function out() {
+    if (!master) { master = ctx.createGain(); master.gain.value = 0.7; master.connect(ctx.destination); }
+    return master;
+  }
+  function osc(type, f, t, dur, peak, attack, fEnd) {
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t);
+    if (fEnd) o.frequency.exponentialRampToValueAtTime(fEnd, t + dur * 0.6);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t + (attack || 0.01));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(out()); o.start(t); o.stop(t + dur + 0.05); live.push(o);
+  }
+  var KIND = {
+    bell: function (t, f, g) { osc('sine', f, t, 1.4, 0.6 * g, 0.005); osc('sine', f * 2.76, t, 0.6, 0.18 * g, 0.005); osc('sine', f * 5.4, t, 0.25, 0.06 * g, 0.005); },
+    marimba: function (t, f, g) { osc('sine', f, t, 0.55, 0.7 * g, 0.004); osc('sine', f * 4, t, 0.12, 0.15 * g, 0.002); },
+    watch: function (t, f, g) { osc('square', f, t, 0.07, 0.12 * g, 0.003); },
+    blip: function (t, f, g) { osc('sine', f, t, 0.09, 0.6 * g, 0.004); osc('triangle', f * 2, t, 0.06, 0.15 * g, 0.004); },
+    ring: function (t, f, g) { osc('sine', f, t, 0.14, 0.45 * g, 0.002); osc('sine', f * 2.4, t, 0.1, 0.18 * g, 0.002); osc('triangle', f * 3.9, t, 0.05, 0.06 * g, 0.002); },
+    sweep: function (t, f, g) { osc('sine', f, t, 0.35, 0.6 * g, 0.01, f * 1.6); }
+  };
+  var C5 = 523.25, E5 = 659.25, G5 = 783.99, A5 = 880, C6 = 1046.5;
+  function rep(starts, notes) { var o = [], i, j; for (i = 0; i < starts.length; i++) for (j = 0; j < notes.length; j++) o.push([starts[i] + notes[j][0], notes[j][1]]); return o; }
+  function trill(starts, len, f1, f2) { var o = [], i, t; for (i = 0; i < starts.length; i++) for (t = 0; t < len; t += 0.055) o.push([starts[i] + t, o.length % 2 ? f2 : f1]); return o; }
+  var SOUNDS = [
+    ['rise', 'Marimba rise', 'marimba', rep([0, 0.9, 1.8, 2.7], [[0, C5], [0.14, E5], [0.28, G5]])],
+    ['clock', 'Alarm clock', 'ring', trill([0, 1.6], 0.95, 1320, 1480)],
+    ['morning', 'Morning tune', 'marimba', [[0, G5], [0.2, E5], [0.4, G5], [0.6, A5], [0.8, G5], [1.1, E5], [1.3, 587.33], [1.5, C5], [2.0, E5], [2.2, G5], [2.4, C6]]],
+    ['bloops', 'Bloops', 'sweep', [[0, 600], [0.4, 750], [0.8, 900], [1.6, 600], [2.0, 750], [2.4, 900]]],
+    ['doorbell', 'Doorbell', 'bell', [[0, E5], [0.5, C5], [1.6, E5], [2.1, C5]]],
+    ['marimba', 'Marimba', 'marimba', rep([0, 1.1, 2.2], [[0, C5], [0.14, E5], [0.28, G5], [0.42, C6]])],
+    ['bell', 'Bell', 'bell', [[0, A5], [1.2, A5], [2.4, A5]]],
+    ['radar', 'Radar', 'blip', rep([0, 1, 2], [[0, 1568], [0.1, 1568], [0.2, 1568], [0.3, 1568], [0.5, 2093], [0.6, 2093]])],
+    ['phone', 'Phone ring', 'ring', (function () { var o = [], b = [0, 0.55, 1.7, 2.25], i, t; for (i = 0; i < b.length; i++) for (t = 0; t < 0.4; t += 0.05) o.push([b[i] + t, o.length % 2 ? 1100 : 950]); return o; })()],
+    ['watch', 'Watch', 'watch', rep([0, 1, 2], [[0, 2093], [0.12, 2093], [0.24, 2093], [0.36, 2093]])]
+  ];
+  window.plannerSounds = SOUNDS.map(function (s) { return { id: s[0], name: s[1] }; });
+  function settings() {
+    var d = window.Store && window.Store.data;
+    if (!d) return {};
+    if (!d.settings) d.settings = {};
+    return d.settings;
+  }
+  function currentSoundId() {
+    var id = settings().alarmSound, i;
+    for (i = 0; i < SOUNDS.length; i++) if (SOUNDS[i][0] === id) return id;
+    return 'rise';
+  }
+  function currentLouder() { return settings().alarmLouder !== false; }
+  window.plannerSoundChoice = function () {
+    var id = currentSoundId(), i, name = '';
+    for (i = 0; i < SOUNDS.length; i++) if (SOUNDS[i][0] === id) name = SOUNDS[i][1];
+    return { id: id, name: name, louder: currentLouder() };
+  };
+  window.plannerSetSound = function (id, louder) {
+    var s = settings();
+    if (id != null) s.alarmSound = id;
+    if (louder != null) s.alarmLouder = !!louder;
+    try { window.Store.save(); } catch (e) { }
+  };
+  function stopAll() { for (var i = 0; i < live.length; i++) { try { live[i].stop(); } catch (e) { } } live = []; }
+  function playSound(id, louder) {
+    var s = SOUNDS[0], i;
+    for (i = 0; i < SOUNDS.length; i++) if (SOUNDS[i][0] === id) s = SOUNDS[i];
+    stopAll();
+    var t0 = ctx.currentTime + 0.06, notes = s[3], last = 0;
+    for (i = 0; i < notes.length; i++) if (notes[i][0] > last) last = notes[i][0];
+    for (i = 0; i < notes.length; i++) {
+      var g = louder ? 0.15 + 0.85 * (last ? notes[i][0] / last : 1) : 1;
+      KIND[s[2]](t0 + notes[i][0], notes[i][1], g);
+    }
+  }
+  /* a tap on a sound in the pop-up: a real gesture, so it also unlocks audio */
+  window.plannerPreviewSound = function (id, louder) {
+    try {
+      if (!ctx) unlock();
+      if (!ctx) return false;
+      var go = function () { try { playSound(id, louder); } catch (e) { } };
+      if (ctx.state === 'suspended' && ctx.resume) {
+        var p = ctx.resume();
+        if (p && p.then) p.then(go, go); else setTimeout(go, 60);
+      } else go();
+      return true;
+    } catch (e) { return false; }
   };
 
   window.plannerBeep = function () {
@@ -23036,25 +23256,9 @@ function firstConnect(remote, rAt, lAt) {
 
        Now the tones are scheduled only once the context is actually running -
        either straight away, or from resume()'s promise. */
-    function tones() {
-      try {
-        var t0 = ctx.currentTime, i;
-        for (i = 0; i < 6; i++) {
-          var o = ctx.createOscillator(), g = ctx.createGain();
-          o.type = 'triangle';
-          var st = t0 + 0.06 + i * 0.5;
-          o.frequency.setValueAtTime(880, st);
-          o.frequency.exponentialRampToValueAtTime(1320, st + 0.12);
-          o.frequency.exponentialRampToValueAtTime(880, st + 0.30);
-          g.gain.setValueAtTime(0.0001, st);
-          g.gain.exponentialRampToValueAtTime(1.0, st + 0.02);
-          g.gain.setValueAtTime(1.0, st + 0.26);
-          g.gain.exponentialRampToValueAtTime(0.0001, st + 0.42);
-          o.connect(g); g.connect(ctx.destination);
-          o.start(st); o.stop(st + 0.45);
-        }
-      } catch (e) { }
-    }
+    /* CARD 138 - the sound is the one they PICKED (window.plannerSoundId), not
+       the six fixed chirps they called "really bad". */
+    function tones() { try { playSound(currentSoundId(), currentLouder()); } catch (e) { } }
     try {
       if (!ctx) unlock();
       if (!ctx) return false;
