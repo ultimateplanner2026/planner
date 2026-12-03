@@ -7569,7 +7569,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-03 12:17</span>
+    <span id="buildStamp">build 2026-12-03 12:52</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -45930,6 +45930,26 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       } catch (e) {}
     }
     if (id === null) return;                 /* genuinely nothing to patch */
+    /* CARD 136 - a control with no pill inside it is BROKEN, not "already
+       patched". patch()'s guard bails whenever any .ea-remctl exists, so a
+       row that lost only its pill could never be rebuilt by this watcher -
+       it would detect the miss forever and fix nothing. Clear the broken
+       husk first so the guard lets the rebuild through. */
+    try {
+      var __eaR = document.querySelector('.modal .ea');
+      if (__eaR) {
+        var __rs = __eaR.querySelectorAll('.ea-row'), __k, __lb;
+        for (__k = 0; __k < __rs.length; __k++) {
+          __lb = __rs[__k].querySelector('.ea-label');
+          if (__lb && (__lb.textContent || '').trim() === 'Reminder') {
+            var __ctl = __rs[__k].querySelector('.ea-remctl');
+            if (__ctl && !__ctl.querySelector('.rem2-pill') && __ctl.parentNode) {
+              __ctl.parentNode.removeChild(__ctl);
+            }
+          }
+        }
+      }
+    } catch (e) {}
     try {
       if (window.__rem2Patch) window.__rem2Patch(id);
       if (window.__noteBoxPatch) window.__noteBoxPatch(id);
@@ -46054,6 +46074,13 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
           if ((n.classList && n.classList.contains('rem2-pill')) ||
               (n.querySelector && n.querySelector('.rem2-pill'))) {
             note(row());
+            /* CARD 136 - repair IN THIS MICROTASK, before the browser paints.
+               The 250ms poll meant a reverted row could be on screen for up
+               to a quarter of a second - long enough to be seen as "the
+               checkbox came back". A MutationObserver callback runs before
+               the next paint, so repairing here means the raw checkbox is
+               never drawn at all. */
+            try { repair(); } catch (e) {}
             return;
           }
         }
@@ -46083,6 +46110,123 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     };
     window.remReportClear = function () { save([]); return 'cleared'; };
   })();
+})();
+
+/* ===================================================================== CARD 136
+   THE EDIT WINDOW FLICKERS AND MOVES WHILE IT OPENS.
+
+   Operator, 2026-12-03: "when I click on the edit and I make a new task or
+   whatnot, there's a lot of flickering going on and things moving. That should
+   not happen."
+
+   MEASURED on live 12:17, every animation frame, opened by a REAL double-click:
+       143ms  the window is painted RAW - plain checkbox, "Move to tree" and
+              "Text style" rows - and starts its 160ms fade/zoom-in
+       165ms  priority patch adds a row
+       177ms  reminder patch: checkbox -> toggle
+       183ms  notes patch: textarea -> notes box   <- every row jumps 226px
+       191ms  location field re-mounted
+       202ms  repeat panel added ... 251ms MOVED into the body
+       203ms  alarms patch
+       281ms  subtask + and gear mounted
+   EIGHT rebuilds on SIX separate timers (20/30/40/60/60/260ms), all landing
+   on a window that is already on screen and mid-animation. That is the
+   flicker, and it is also the raw checkbox they keep seeing.
+
+   Chasing eight timers into one would touch eight modules. Instead this is
+   ONE OWNER for the question "may the window be seen yet?": the moment an
+   edit window enters the page it is held invisible (opacity 0, no pointer,
+   animation paused) - set from a MutationObserver, which runs BEFORE the
+   first paint - and it is released, with its normal fade-in, only once
+     (a) the Reminder row carries its toggle, and
+     (b) nothing visible inside it has changed for QUIET ms.
+   Changes inside hidden parts (the closed location list rebuilds itself at
+   368 and 518ms) do not count - they are not on screen. A hard CAP means a
+   slow device can never be left with an invisible window. */
+(function () {
+  var QUIET = 60, CAP = 900;
+  try {
+    var st = document.createElement('style');
+    st.textContent = '.modal[data-settling]{animation:none!important;'
+                   + 'opacity:0!important;pointer-events:none!important}';
+    (document.head || document.documentElement).appendChild(st);
+  } catch (e) {}
+  var seen = (typeof WeakSet === 'function') ? new WeakSet() : null;
+
+  function reminderReady(m) {
+    var ea = m.querySelector('.ea'); if (!ea) return true;
+    /* the subtask header must have its + and gear (300ms poll - see
+       __subheadMountNow); run it now rather than wait for the poll */
+    var sh = ea.querySelector('.ea-subhead');
+    if (sh && !sh.querySelector('.ea-subadd')) {
+      try { if (window.__subheadMountNow) window.__subheadMountNow(); } catch (e) {}
+      if (!sh.querySelector('.ea-subadd')) return false;
+    }
+    var rows = ea.querySelectorAll('.ea-row'), i, l;
+    for (i = 0; i < rows.length; i++) {
+      l = rows[i].querySelector('.ea-label');
+      if (l && (l.textContent || '').trim() === 'Reminder') {
+        return !!rows[i].querySelector('.rem2-pill');
+      }
+    }
+    return true;
+  }
+
+  function gate(m) {
+    m.setAttribute('data-settling', '1');
+    var t0 = Date.now(), last = t0, done = false;
+    var mo = new MutationObserver(function (ms) {
+      for (var i = 0; i < ms.length; i++) {
+        var tg = ms[i].target;
+        /* a change nobody can see is not a reason to wait */
+        if (tg.nodeType === 1 && tg.getClientRects && tg.getClientRects().length === 0) continue;
+        last = Date.now(); return;
+      }
+    });
+    mo.observe(m, { childList: true, subtree: true, attributes: true,
+                    attributeFilter: ['style', 'hidden'] });
+    function tick() {
+      if (done) return;
+      var now = Date.now();
+      if (!m.isConnected || now - t0 >= CAP ||
+          (reminderReady(m) && now - last >= QUIET)) {
+        done = true; mo.disconnect();
+        m.removeAttribute('data-settling');
+        try { window.__editorSettledMs = now - t0; } catch (e) {}
+        return;
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function scan(nodes) {
+    var i, n, hit = false;
+    for (i = 0; i < nodes.length; i++) {
+      n = nodes[i];
+      if (n.nodeType !== 1) continue;
+      if ((n.classList && (n.classList.contains('modal') || n.classList.contains('ea'))) ||
+          (n.querySelector && n.querySelector('.modal, .ea'))) { hit = true; break; }
+    }
+    if (!hit) return;
+    var ms = document.querySelectorAll('.modal'), k;
+    for (k = 0; k < ms.length; k++) {
+      if (seen && seen.has(ms[k])) continue;
+      if (!ms[k].querySelector('.ea')) continue;
+      if (seen) seen.add(ms[k]);
+      gate(ms[k]);
+    }
+  }
+
+  function start() {
+    if (!document.body) { setTimeout(start, 50); return; }
+    new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        if (muts[i].addedNodes && muts[i].addedNodes.length) scan(muts[i].addedNodes);
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  start();
 })();
 
 /* ===== m200: A STALE COPY CANNOT HIDE - operator 2026-09-20 =====
@@ -48799,6 +48943,15 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     else closeMenu();
   }, 300);
   window.__card3Stop = function () { clearInterval(tick); };
+  /* CARD 136 - the subtask + and gear arrive on THIS 300ms poll, so they land
+     anywhere from 0 to 300ms after the edit window opens: measured at 427ms,
+     after the window was already visible, pushing every row 10px. The
+     open-gate calls this while the window is still held invisible, so the
+     header is complete before anyone sees it. mount() is already idempotent
+     (it returns once .ea-subgear exists). */
+  window.__subheadMountNow = function () {
+    if (visibleSubhead()) { mount(); apply(); }
+  };
 })();
 </script>
 
