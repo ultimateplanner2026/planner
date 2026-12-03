@@ -7677,7 +7677,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-03 17:53 TEST</span>
+    <span id="buildStamp">build 2026-12-03 18:20 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -48750,6 +48750,19 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     chip('3 hrs', plus(3));
     chip('Rest of today', '23:59');
     tin.value = plus(1);
+    /* CARD 139 - operator, 2026-12-03: "can you make the time for the snooze
+       timing same as the timing picture I gave you". The same hour : minute
+       dials the task's Time row uses (window.buildTimeSpinner), right in the
+       box, instead of a time box that opened a pop-up list. The hidden input
+       still holds the value, so the Snooze button below is unchanged. */
+    if (typeof window.buildTimeSpinner === 'function') {
+      try {
+        var dial = window.buildTimeSpinner(tin.value, function (v) { tin.value = v; });
+        tin.style.display = 'none';
+        row.insertBefore(dial, tin);
+        row.style.alignItems = 'center';
+      } catch (e) { tin.style.display = ''; }
+    }
     go.onclick = function () { commit(tin.value); };
 
     ea.insertBefore(pan, subsBlock.nextSibling);
