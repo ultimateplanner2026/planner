@@ -7569,7 +7569,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-02 23:54</span>
+    <span id="buildStamp">build 2026-12-03 11:54</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -17904,7 +17904,17 @@ function surfaceArrivals() {
   var LEVELS = [['low','Low'],['normal','Normal'],['high','High'],['urgent','Urgent']];
 
   function patch(id) {
-    var rows = document.querySelectorAll('.ea .ea-row');
+    /* CARD 134, 2026-12-03 - scope the row search to the dialog ON SCREEN.
+     Card 123 scoped the GUARD two lines up and left this search
+     document-wide. Any element carrying .ea that sits EARLIER in the
+     document than the open dialog therefore got patched instead, the
+     guard still read "not patched" for the real dialog, and the repair
+     watcher rebuilt the control into the stray every 250ms forever.
+     MEASURED on live 23:54 with one stray planted: pill false,
+     checkbox VISIBLE, .ea-remctl 5 -> 21 in five seconds. */
+    var __ea = document.querySelector('.modal .ea');
+    if (!__ea) return;
+    var rows = __ea.querySelectorAll('.ea-row');
     var prioSelect = null;
     for (var i = 0; i < rows.length; i++) {
       var lab = rows[i].querySelector('.ea-label');
@@ -19629,7 +19639,15 @@ function firstConnect(remote, rAt, lAt) {
      ever for. */
   var __ea = document.querySelector('.modal .ea');
   if (!__ea || __ea.querySelector('.ea-remctl')) return;
-  var rows = document.querySelectorAll('.ea .ea-row');
+  /* CARD 134, 2026-12-03 - scope the row search to the dialog ON SCREEN.
+   Card 123 scoped the GUARD two lines up and left this search
+   document-wide. Any element carrying .ea that sits EARLIER in the
+   document than the open dialog therefore got patched instead, the
+   guard still read "not patched" for the real dialog, and the repair
+   watcher rebuilt the control into the stray every 250ms forever.
+   MEASURED on live 23:54 with one stray planted: pill false,
+   checkbox VISIBLE, .ea-remctl 5 -> 21 in five seconds. */
+    var rows = __ea.querySelectorAll('.ea-row');
   var row = null;
   for (var i = 0; i < rows.length; i++) {
     var label = rows[i].querySelector('.ea-label');
@@ -21524,12 +21542,20 @@ function firstConnect(remote, rAt, lAt) {
     var f = window.findNode(id);
     var node = f && f.node;
     if (!node) return;
-    var ta = document.querySelector('.ea textarea');
+    /* CARD 134, 2026-12-03 - scope the row search to the dialog ON SCREEN.
+     Card 123 scoped the GUARD two lines up and left this search
+     document-wide. Any element carrying .ea that sits EARLIER in the
+     document than the open dialog therefore got patched instead, the
+     guard still read "not patched" for the real dialog, and the repair
+     watcher rebuilt the control into the stray every 250ms forever.
+     MEASURED on live 23:54 with one stray planted: pill false,
+     checkbox VISIBLE, .ea-remctl 5 -> 21 in five seconds. */
+    var ta = __ea.querySelector('textarea');
     if (!ta || !ta.parentNode) return;
     var boxEl = window.buildNoteBox(node);
     ta.parentNode.replaceChild(boxEl, ta);
     // the old whole-title Text style row is now redundant
-    var rows = document.querySelectorAll('.ea .ea-row'), i, lab;
+    var rows = __ea.querySelectorAll('.ea-row'), i, lab;
     for (i = 0; i < rows.length; i++) {
       lab = rows[i].querySelector('.ea-label');
       if (lab && lab.textContent === 'Text style') { rows[i].style.display = 'none'; }
@@ -23204,7 +23230,8 @@ function firstConnect(remote, rAt, lAt) {
     pending = (window.alarmsOf(node) || []).map(function (a) {
       var c = {}; for (var k in a) { if (a.hasOwnProperty(k)) c[k] = a[k]; } return c;
     });
-    var rows = document.querySelectorAll('.ea .ea-row'), host = null, i, lab;
+    var rows = (document.querySelector('.modal .ea') || document)
+                 .querySelectorAll('.ea-row'), host = null, i, lab;
     for (i = 0; i < rows.length; i++) {
       lab = rows[i].querySelector('.ea-label');
       if (lab && lab.textContent === 'Reminder') { host = rows[i]; break; }
@@ -23290,7 +23317,8 @@ function firstConnect(remote, rAt, lAt) {
       f.node.reminders = keepRel.concat(onlyAt);
       if (!f.node.reminder) f.node.reminder = true;
     }
-    var rows = document.querySelectorAll('.ea .ea-row'), host = null, i, lab;
+    var rows = (document.querySelector('.modal .ea') || document)
+                 .querySelectorAll('.ea-row'), host = null, i, lab;
     for (i = 0; i < rows.length; i++) {
       lab = rows[i].querySelector('.ea-label');
       if (lab && lab.textContent === 'Reminder') { host = rows[i]; break; }
