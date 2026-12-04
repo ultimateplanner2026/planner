@@ -7587,6 +7587,13 @@ body[data-newbranch="1"] #treeFilters{
 .actmenu-resched.actmenu-snooze.open { display: block !important; }
 .actmenu-resched.actmenu-snooze.open .actmenu-chips { display: flex !important; gap: 2px !important; padding: 0 0 6px 8px !important; }
 .actmenu-resched.actmenu-snooze .actmenu-chip { white-space: nowrap !important; }
+/* CARD 142 - operator 2026-12-03: "only the undo button has [a scrolling bar on
+   the top] ... make sure it matches the other buttons" -> "approve this fix, and
+   make it live". #treeDrawer (the box holding Past due / Completed / Deleted /
+   Undo) was flex 0 1 auto with overflow auto, so a long Undo list squeezed it
+   from 77px to 56px; the second tab row ends at 66px, so the box scrolled.
+   It never shrinks now - the same 77px it already had on the other tabs. */
+#treeDrawer { flex-shrink: 0 !important; }
 </style>
 <script>
 /* CARD 48, 2026-10-30 - ONE OWNER for "what day is the planner being read as".
@@ -7687,7 +7694,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-03 22:53 TEST</span>
+    <span id="buildStamp">build 2026-12-03 23:29 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
