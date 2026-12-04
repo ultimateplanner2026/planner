@@ -4850,10 +4850,15 @@ input:focus, textarea:focus, select:focus {
 #weekGrid .tgevent,
 #dayView .tgevent,
 .tgevent {
-  border-left-width: 6px !important;
+  /* CARD 140 - operator 2026-12-03: "there was a different blue edge that I had
+     before" -> shown A (before Nov 29) and B (now) -> "put edge A back" ->
+     "make it live". Back to the pre-card-119 edge, measured on the backup of
+     29 Nov 02:26: 3px wide, 4px corners. Same selectors as card 119 so it still
+     out-ranks the Day-only shorthand rule. Colour is untouched. */
+  border-left-width: 3px !important;
   border-left-style: solid !important;
-  border-top-left-radius: 0 !important;
-  border-bottom-left-radius: 0 !important;
+  border-top-left-radius: 4px !important;
+  border-bottom-left-radius: 4px !important;
 }
 
 .tgnow { border-top-color: var(--accent-q); }
@@ -7677,7 +7682,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-03 18:20 TEST</span>
+    <span id="buildStamp">build 2026-12-03 22:33 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
