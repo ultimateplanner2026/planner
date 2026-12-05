@@ -7694,7 +7694,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-03 23:29 TEST</span>
+    <span id="buildStamp">build 2026-12-05 10:37 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -7741,6 +7741,7 @@ window.__rollHorizon = function () {
         <button class="tab" data-tab="week" type="button" role="tab" aria-selected="false">Week</button>
         <button class="tab" data-tab="month" type="button" role="tab" aria-selected="false" title="Double-click to pick a month">Month</button>
         <button class="tab" data-tab="journal" type="button" role="tab" aria-selected="false">Journal</button>
+        <button class="tab" data-tab="goals" type="button" role="tab" aria-selected="false">Goals</button>
         <button class="tab" data-tab="habits" type="button" role="tab" aria-selected="false">Habits</button>
       </nav>
       <div id="tabDay" class="tab-panel active" role="tabpanel">
@@ -7755,6 +7756,9 @@ window.__rollHorizon = function () {
       </div>
       <div id="tabJournal" class="tab-panel" role="tabpanel">
         <div id="journalView"></div>
+      </div>
+      <div id="tabGoals" class="tab-panel" role="tabpanel">
+        <div id="goalsView"></div>
       </div>
       <div id="tabHabits" class="tab-panel" role="tabpanel">
         <div id="habitsView"></div>
@@ -49808,6 +49812,999 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     return ('0' + d.getHours()).slice(-2) + ':' +
            ('0' + d.getMinutes()).slice(-2);
   };
+})();
+</script>
+<script>
+/* ===================================================================== GOALS TAB (card 143)
+   Operator, 2026-12-05: "now I want it to be as a goal right next to journal", "journal is
+   separate than what we are doing. so goals should be by itself as a tab next to journal",
+   then "alright make it live".
+
+   Tony Robbins RPM + a 12-week sprint:
+     Goals home  - vision, who I'm becoming, life areas, the sprint, every goal, the review routine
+     Goal page   - Result, Purpose, Massive Action Plan (= a branch of the tree), roadmap,
+                   the number, weekly actions (= habits/routines), 12-week scorecard,
+                   obstacles, notes
+     Reviews     - morning top 3, evening check, Sunday review, 12-week review
+     Day view    - today's top 3 sits at the top
+
+   DATA - two plain objects, so the sync merges them record by record (newest updatedAt wins):
+     Store.data.goals    { home: {...}, <goalId>: {...} }     deleted goals keep a tombstone
+     Store.data.goalDays { 'YYYY-MM-DD': { top, morning, evening, score, line, sunday, sprint } }
+   The Journal is NOT read or written here. */
+(function () {
+  'use strict';
+  if (window.__goalsInstalled) return;
+  window.__goalsInstalled = true;
+
+  var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var view = 'home';            /* 'home' | 'goal:<id>' | 'morning' | 'evening' | 'sunday' | 'sprint' */
+
+  /* ---------------------------------------------------------------- data */
+  function D() { return window.Store && window.Store.data; }
+  function now() { return new Date().toISOString(); }
+  function today() { return window.todayISO ? window.todayISO() : iso(new Date()); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parse(s) { var p = String(s || '').split('-'); return new Date(+p[0], (+p[1] || 1) - 1, +p[2] || 1); }
+  function addDays(s, n) { var d = parse(s); d.setDate(d.getDate() + n); return iso(d); }
+  function daysBetween(a, b) { return Math.round((parse(b) - parse(a)) / 86400000); }
+  function short(s) { var d = parse(s); return MON[d.getMonth()] + ' ' + d.getDate(); }
+  function hm(t) { var d = new Date(t); if (isNaN(d)) return ''; var h = d.getHours(), m = d.getMinutes();
+    return ((h % 12) || 12) + ':' + pad(m) + (h < 12 ? ' AM' : ' PM'); }
+  function hm24(s) { var p = String(s || '').split(':'), h = +p[0] || 0; return ((h % 12) || 12) + ':' + (p[1] || '00') + (h < 12 ? ' AM' : ' PM'); }
+  function gid() { return 'goal' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  function G() {
+    var d = D();
+    if (!d) return {};
+    if (!d.goals || typeof d.goals !== 'object' || Array.isArray(d.goals)) d.goals = {};
+    if (!d.goalDays || typeof d.goalDays !== 'object' || Array.isArray(d.goalDays)) d.goalDays = {};
+    return d.goals;
+  }
+  function home() {
+    var g = G();
+    if (!g.home) {
+      g.home = { vision: '', identity: '', areas: [
+        { name: 'Health', score: 5 }, { name: 'Business', score: 5 },
+        { name: 'Money', score: 5 }, { name: 'Family', score: 5 }],
+        sprintStart: mondayOf(today()), sprintNo: 1,
+        rem: { on: true, morning: '07:30', evening: '21:00', sunday: '18:00' },
+        updatedAt: '' };   /* blank defaults carry NO time, so any real copy from another device wins the sync */
+    }
+    if (!g.home.rem) g.home.rem = { on: true, morning: '07:30', evening: '21:00', sunday: '18:00' };
+    if (!Array.isArray(g.home.areas)) g.home.areas = [];
+    return g.home;
+  }
+  function mondayOf(s) { var d = parse(s), wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return iso(d); }
+  function goals() {
+    var g = G(), out = [], k;
+    for (k in g) if (g.hasOwnProperty(k) && k !== 'home' && g[k] && !g[k].deleted && g[k].kind === 'goal') out.push(g[k]);
+    out.sort(function (a, b) { return (a.order || 0) - (b.order || 0) || String(a.created).localeCompare(String(b.created)); });
+    return out;
+  }
+  function active() { return goals().filter(function (x) { return x.status !== 'done'; }); }
+  function day(s) { G(); var gd = D().goalDays; if (!gd[s]) gd[s] = { top: [] }; if (!Array.isArray(gd[s].top)) gd[s].top = []; return gd[s]; }
+  function peekDay(s) { var d = D(); return (d && d.goalDays && d.goalDays[s]) || null; }
+  function touch(rec) { rec.updatedAt = now(); window.Store.save(); }
+
+  /* sprint: 12 weeks of 7 days from sprintStart */
+  function sprint() {
+    var h = home(), start = h.sprintStart || mondayOf(today());
+    var wk = Math.floor(daysBetween(start, today()) / 7);
+    return { start: start, end: addDays(start, 83), no: h.sprintNo || 1, week: wk, // 0-based
+             weekStart: function (i) { return addDays(start, i * 7); } };
+  }
+
+  /* ---------------------------------------------------------------- habits = weekly actions */
+  function trackRec(a) {
+    var d = D(), list = (d && d[a.src]) || [], i;
+    for (i = 0; i < list.length; i++) if (list[i] && list[i].id === a.ref) return list[i];
+    return null;
+  }
+  function logOf(a) { var d = D(), key = a.src === 'routines' ? 'routineLog' : 'habitLog'; return ((d && d[key]) || {})[a.ref] || {}; }
+  function countWeek(a, ws) {
+    var log = logOf(a), n = 0, i;
+    for (i = 0; i < 7; i++) if (log[addDays(ws, i)]) n++;
+    return n;
+  }
+  function per(a) { var r = trackRec(a); var p = Number(a.per) || (r && Number(r.targetPerWeek)) || 1; return Math.max(1, p); }
+  function actionName(a) { var r = trackRec(a); return r ? (r.name || r.title || 'Untitled') : (a.name || '(removed habit)'); }
+  function weekScore(gs, ws) {
+    var done = 0, need = 0;
+    gs.forEach(function (g) { (g.actions || []).forEach(function (a) {
+      if (!trackRec(a)) return;
+      var p = per(a); need += p; done += Math.min(p, countWeek(a, ws)); }); });
+    return need ? Math.round(done * 100 / need) : null;
+  }
+
+  /* ---------------------------------------------------------------- tree = Massive Action Plan */
+  function node(id) { var f = id && window.findNode ? window.findNode(id) : null; return f ? f.node : null; }
+  function isDone(n) { return !!n.done; }
+  function mapStats(g) {
+    var b = node(g.branchId); if (!b) return null;
+    var kids = (b.children || []).filter(function (c) { return c && !c.deleted; });
+    var d = kids.filter(isDone).length;
+    return { node: b, kids: kids, done: d, total: kids.length };
+  }
+  function pathOf(id) {
+    var out = [], f = window.findNode ? window.findNode(id) : null, guard = 0;
+    while (f && guard++ < 20) { out.unshift(f.node.title || 'Untitled'); f = f.parent ? window.findNode(f.parent.id) : null; }
+    return out.join(' › ');
+  }
+
+  /* ---------------------------------------------------------------- DOM helpers */
+  function h(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function btn(text, cls, fn) { var b = h('button', 'gbtn' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', fn); return b; }
+  function input(val, ph, fn, type) {
+    var i = h('input'); i.type = type || 'text'; i.value = val == null ? '' : val; if (ph) i.placeholder = ph;
+    i.addEventListener('input', function () { fn(i.value, false); });
+    i.addEventListener('change', function () { fn(i.value, true); });
+    return i;
+  }
+  function area(val, ph, fn) {
+    var t = h('textarea'); t.value = val || ''; t.placeholder = ph || ''; t.rows = 2;
+    t.addEventListener('input', function () { fn(t.value); });
+    return t;
+  }
+  function card(letterTitle, sub) {
+    var c = h('div', 'gcard'), hd = h('div', 'ghd', letterTitle);
+    if (sub) hd.appendChild(h('span', 'gsub', sub));
+    c.appendChild(hd); return c;
+  }
+  function bar(pct, cls) { var b = h('div', 'gbar' + (cls ? ' ' + cls : '')), i = h('i'); i.style.width = Math.max(0, Math.min(100, pct)) + '%'; b.appendChild(i); return b; }
+  function scoreCls(p) { return p == null ? '' : (p >= 85 ? 'gok' : (p >= 50 ? 'gwarn' : 'gbad')); }
+
+  /* ---------------------------------------------------------------- render root */
+  var root = null;
+  function render() {
+    var v = document.getElementById('goalsView');
+    if (!v || !D()) return;
+    if (!root || root.parentNode !== v) { v.innerHTML = ''; root = h('div'); root.id = 'glRoot'; v.appendChild(root); }
+    var top = root.scrollTop;
+    root.innerHTML = '';
+    var wrap = h('div', 'gwrap'); root.appendChild(wrap);
+    try {
+      if (view.indexOf('goal:') === 0) pageGoal(wrap, view.slice(5));
+      else if (view === 'morning') pageMorning(wrap);
+      else if (view === 'evening') pageEvening(wrap);
+      else if (view === 'sunday') pageSunday(wrap);
+      else if (view === 'sprint') pageSprint(wrap);
+      else pageHome(wrap);
+    } catch (e) { console.error('goals render', e); wrap.appendChild(h('div', 'gsm', 'Goals could not draw: ' + e.message)); }
+    root.scrollTop = top;
+  }
+  function go(v) { view = v; render(); if (root) root.scrollTop = 0; }
+  window.renderGoals = render;
+  window.__goalsGo = go;
+
+  function backBar(wrap, title) {
+    var n = h('div', 'gnav');
+    n.appendChild(btn('← Goals', '', function () { go('home'); }));
+    n.appendChild(h('span', 'gtitle', title));
+    wrap.appendChild(n);
+  }
+
+  /* ================================================================ GOALS HOME */
+  function pageHome(wrap) {
+    var H = home(), S = sprint(), gs = active();
+    wrap.appendChild(h('div', 'gh1', 'Goals'));
+
+    /* A - vision */
+    var a = card('5-year vision');
+    a.appendChild(h('div', 'glab', 'Where do I want to be in 5 years?'));
+    a.appendChild(area(H.vision, 'In 5 years I am…', function (v) { H.vision = v; touch(H); }));
+    a.appendChild(h('div', 'glab', 'Who I\'m becoming'));
+    a.appendChild(input(H.identity, 'Someone who keeps the promises I make to myself', function (v) { H.identity = v; touch(H); }));
+    wrap.appendChild(a);
+
+    /* B - life areas */
+    var b = card('Life areas', 'rate each 1–10, re-rate every 12 weeks');
+    var ar = h('div', 'gareas');
+    H.areas.forEach(function (x, i) {
+      var c = h('div', 'garea');
+      var nm = input(x.name, 'Area', function (v, done) { x.name = v; if (done) touch(H); else H.updatedAt = now(); });
+      nm.className = 'gareaname';
+      var sc = input(x.score, '', function (v) { x.score = Math.max(1, Math.min(10, +v || 1)); touch(H); }, 'number');
+      sc.min = 1; sc.max = 10; sc.className = 'gareascore';
+      var del = btn('×', 'gx', function () { H.areas.splice(i, 1); touch(H); render(); });
+      del.title = 'Remove this area';
+      c.appendChild(nm); c.appendChild(sc); c.appendChild(del); ar.appendChild(c);
+    });
+    ar.appendChild(btn('+ area', 'gghost', function () { H.areas.push({ name: 'New area', score: 5 }); touch(H); render(); }));
+    b.appendChild(ar);
+    wrap.appendChild(b);
+
+    /* C - sprint */
+    var c = card('Sprint ' + S.no + ' · ' + short(S.start) + ' – ' + short(S.end));
+    var row = h('div', 'grow');
+    var wk = S.week + 1;
+    row.appendChild(h('span', 'gbig', wk > 12 ? 'Sprint over' : (wk < 1 ? 'Starts ' + short(S.start) : 'Week ' + wk + ' of 12')));
+    var ws = weekScore(gs, S.weekStart(Math.max(0, Math.min(11, S.week))));
+    var sc2 = h('span', 'gscore ' + scoreCls(ws), ws == null ? 'no weekly actions yet' : 'this week ' + ws + '%');
+    row.appendChild(sc2);
+    c.appendChild(row);
+    c.appendChild(bar(Math.max(0, Math.min(12, wk)) * 100 / 12));
+    var sr = h('div', 'grow gsm');
+    sr.appendChild(h('span', '', '85% or more = a winning week · sprint start'));
+    var sd = input(S.start, '', function (v, done) { if (done && v) { H.sprintStart = v; touch(H); render(); } }, 'date');
+    sd.className = 'gdate'; sr.appendChild(sd);
+    c.appendChild(sr);
+    wrap.appendChild(c);
+
+    /* D - goals */
+    var d = card('My goals', gs.length ? gs.length + ' active' : 'none yet');
+    var grid = h('div', 'ggrid');
+    gs.forEach(function (g) {
+      var gc = h('div', 'ggoal'); gc.tabIndex = 0;
+      gc.style.borderTopColor = g.color || '#4d8bff';
+      var t = h('div', 'ggoaltitle', g.title || 'Untitled goal'); gc.appendChild(t);
+      if (g.area) gc.appendChild(h('span', 'gtag', g.area));
+      var m = mapStats(g);
+      if (m) { gc.appendChild(bar(m.total ? m.done * 100 / m.total : 0)); gc.appendChild(h('div', 'gsm', m.done + ' of ' + m.total + ' actions done')); }
+      else gc.appendChild(h('div', 'gsm', 'No branch linked yet'));
+      var nm = g.number || {};
+      if (nm.target) gc.appendChild(h('div', 'gsm', 'The number: ' + lastVal(g) + ' of ' + nm.target + (nm.label ? ' ' + nm.label : '')));
+      (g.actions || []).forEach(function (a2) {
+        if (!trackRec(a2)) return;
+        var n2 = countWeek(a2, S.weekStart(Math.max(0, S.week))), p2 = per(a2);
+        var r2 = h('div', 'gline'); r2.appendChild(h('span', '', actionName(a2)));
+        r2.appendChild(h('span', 'gr ' + (n2 >= p2 ? 'gok' : ''), n2 + ' / ' + p2));
+        gc.appendChild(r2);
+      });
+      gc.addEventListener('click', function () { go('goal:' + g.id); });
+      gc.addEventListener('keydown', function (e) { if (e.key === 'Enter') go('goal:' + g.id); });
+      grid.appendChild(gc);
+    });
+    var add = h('div', 'ggoal gadd', '+ New goal'); add.tabIndex = 0;
+    add.addEventListener('click', newGoal);
+    grid.appendChild(add);
+    d.appendChild(grid);
+    var fin = goals().filter(function (x) { return x.status === 'done'; });
+    if (fin.length) {
+      var tr = h('div', 'gsm gmt', '🏆 Finished: ');
+      fin.forEach(function (g) { var l = h('a', 'glink', g.title || 'Untitled'); l.href = '#'; l.addEventListener('click', function (e) { e.preventDefault(); go('goal:' + g.id); }); tr.appendChild(l); tr.appendChild(document.createTextNode('  ')); });
+      d.appendChild(tr);
+    }
+    wrap.appendChild(d);
+
+    /* E - review routine */
+    wrap.appendChild(routineCard(gs));
+  }
+
+  function lastVal(g) { var l = (g.number && g.number.log) || []; return l.length ? l[l.length - 1].v : ((g.number && g.number.start) || 0); }
+
+  function newGoal() {
+    var g = G(), id = gid(), n = goals().length;
+    var colors = ['#4d8bff', '#22a06b', '#d98c2b', '#b07cf0', '#e0857f', '#2bb5c0'];
+    g[id] = { id: id, kind: 'goal', title: '', area: '', color: colors[n % colors.length],
+      result: '', purpose: '', branchId: null, roadmap: {}, number: { label: '', start: 0, target: 0, log: [] },
+      actions: [], obstacles: [], notes: [], status: 'active', order: n, created: now(), updatedAt: now() };
+    window.Store.save();
+    go('goal:' + id);
+    setTimeout(function () { var t = document.querySelector('#glRoot .gtitlein'); if (t) t.focus(); }, 30);
+  }
+
+  /* E - the review routine (Once / morning / evening / Sunday / 12 weeks) */
+  function routineCard(gs) {
+    var H = home(), S = sprint(), td = today(), T = peekDay(td) || {};
+    var e = card('My review routine', H.rem.on ? 'one reminder for each review' : 'reminders off');
+    var grid = h('div', 'grt');
+    function line(when, what, status, stCls, label, fn, remKey) {
+      var w = h('div', 'grtwhen'); w.appendChild(h('b', '', when));
+      if (remKey) {
+        var t = input(H.rem[remKey], '', function (v, done) { if (done) { H.rem[remKey] = v; touch(H); } }, 'time');
+        t.className = 'gtime'; t.title = 'Reminder time'; w.appendChild(t);
+      }
+      grid.appendChild(w);
+      grid.appendChild(h('div', 'grtwhat', what));
+      grid.appendChild(h('div', 'grtst ' + (stCls || ''), status));
+      var bb = h('div'); bb.appendChild(btn(label, 'gsmall', fn)); grid.appendChild(bb);
+    }
+    line('Once', 'Set your goals and the purpose behind each one',
+      gs.length ? '✓ ' + gs.length + ' goal' + (gs.length > 1 ? 's' : '') + ' set' : 'not yet',
+      gs.length ? 'gok' : 'gwarn', gs.length ? 'Edit' : 'Start', function () { if (gs.length) go('goal:' + gs[0].id); else newGoal(); });
+
+    var mor = T.morning ? '✓ done today ' + hm(T.morning) : (nowMin() > toMin(H.rem.morning) + 60 ? 'missed today' : 'due ' + hm24(H.rem.morning));
+    line('Every morning · 5–10 min', 'Pick the 3 most impactful actions for today', mor,
+      T.morning ? 'gok' : (mor.indexOf('missed') === 0 ? 'gbad' : ''), T.morning ? 'Open' : 'Start', function () { go('morning'); }, 'morning');
+
+    var eve = T.evening ? '✓ done ' + hm(T.evening) : (nowMin() > toMin(H.rem.evening) + 180 ? 'missed' : 'due tonight ' + hm24(H.rem.evening));
+    line('Every evening · 5 min', 'Look at what you got done today', eve,
+      T.evening ? 'gok' : (eve.indexOf('missed') === 0 ? 'gbad' : ''), T.evening ? 'Open' : 'Start', function () { go('evening'); }, 'evening');
+
+    var sun = lastSunday(), sunDone = sundayDoneOn(sun), dToSun = (7 - parse(td).getDay()) % 7;
+    var sunSt = sunDone ? '✓ done ' + short(sunDone) : (parse(td).getDay() === 0 ? 'due today ' + hm24(H.rem.sunday) : (sun < td && !sunDone && reviewedEver() ? 'missed last Sunday' : 'in ' + dToSun + ' day' + (dToSun > 1 ? 's' : '')));
+    line('Every Sunday · 20 min', 'Review your numbers and adjust the plan', sunSt,
+      sunDone ? 'gok' : (sunSt.indexOf('missed') === 0 ? 'gbad' : ''), parse(td).getDay() === 0 ? 'Start' : 'Start early', function () { go('sunday'); }, 'sunday');
+
+    var left = daysBetween(td, S.end);
+    line('Every 12 weeks · ~1 hour', 'Re-evaluate your priorities and how you did',
+      left < 0 ? 'due now' : short(addDays(S.end, 1)) + ' · in ' + Math.ceil((left + 1) / 7) + ' wk', left < 0 ? 'gwarn' : '',
+      left < 0 ? 'Start' : 'Preview', function () { go('sprint'); });
+    e.appendChild(grid);
+
+    var st = h('div', 'gsm gmt');
+    st.textContent = streak('morning') + ' mornings and ' + streak('evening') + ' evenings in a row · Sundays: ' + last4();
+    e.appendChild(st);
+    var tg = h('label', 'gsm gchk');
+    var cb = h('input'); cb.type = 'checkbox'; cb.checked = H.rem.on !== false;
+    cb.addEventListener('change', function () { H.rem.on = cb.checked; touch(H); render();
+      if (cb.checked && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (x) {} } });
+    tg.appendChild(cb); tg.appendChild(document.createTextNode(' Remind me (one reminder each, no repeats)'));
+    e.appendChild(tg);
+    return e;
+  }
+  function toMin(s) { var p = String(s || '0:0').split(':'); return (+p[0] || 0) * 60 + (+p[1] || 0); }
+  function nowMin() { var d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+  function lastSunday() { var d = parse(today()); d.setDate(d.getDate() - d.getDay()); return iso(d); }
+  function sundayDoneOn(sun) {   /* a Sunday review done any day from that Sunday's Friday to the next Saturday counts */
+    var i, s;
+    for (i = -2; i <= 6; i++) { s = peekDay(addDays(sun, i)); if (s && s.sunday) return addDays(sun, i); }
+    return null;
+  }
+  function reviewedEver() { var gd = (D() && D().goalDays) || {}, k; for (k in gd) if (gd[k] && gd[k].sunday) return true; return false; }
+  function streak(kind) {
+    var n = 0, s = today(), x = peekDay(s);
+    if (!(x && x[kind])) s = addDays(s, -1);     /* today not done yet does not break it */
+    while (n < 400) { x = peekDay(s); if (!(x && x[kind])) break; n++; s = addDays(s, -1); }
+    return n;
+  }
+  function last4() {
+    var out = [], sun = lastSunday(), i;
+    var first = goals().map(function (g) { return String(g.created || '').slice(0, 10); }).sort()[0] || today();
+    for (i = 3; i >= 0; i--) { var su = addDays(sun, -7 * i); if (su < first) continue;
+      out.push(sundayDoneOn(su) ? '✓' : '✗'); }
+    return out.length ? out.join(' ') : 'none yet';
+  }
+
+  /* ================================================================ ONE GOAL'S PAGE */
+  function pageGoal(wrap, id) {
+    var g = G()[id];
+    if (!g || g.deleted) { go('home'); return; }
+    var S = sprint();
+    backBar(wrap, '');
+    var head = h('div', 'ghead');
+    var ti = input(g.title, 'Name this goal (e.g. Business)', function (v) { g.title = v; touch(g); });
+    ti.className = 'gtitlein'; head.appendChild(ti);
+    var sel = h('select', 'gselect'); sel.title = 'Life area';
+    var o0 = h('option', '', 'Life area…'); o0.value = ''; sel.appendChild(o0);
+    home().areas.forEach(function (a) { var o = h('option', '', a.name); o.value = a.name; if (a.name === g.area) o.selected = true; sel.appendChild(o); });
+    sel.addEventListener('change', function () { g.area = sel.value; touch(g); });
+    head.appendChild(sel);
+    var col = h('input'); col.type = 'color'; col.value = g.color || '#4d8bff'; col.className = 'gcolor'; col.title = 'Goal colour';
+    col.addEventListener('change', function () { g.color = col.value; touch(g); });
+    head.appendChild(col);
+    wrap.appendChild(head);
+
+    /* F - RPM: Result, Purpose, then the Massive Action Plan */
+    var f = card('The goal · RPM');
+    var two = h('div', 'g2');
+    var r = h('div', 'gin'); r.appendChild(h('div', 'glab', 'R · RESULT, what exactly do I want?'));
+    r.appendChild(area(g.result, 'A business paying $20k/month, no weekend work', function (v) { g.result = v; touch(g); }));
+    var p = h('div', 'gin'); p.appendChild(h('div', 'glab', 'P · PURPOSE, why does it matter?'));
+    p.appendChild(area(g.purpose, 'Freedom to choose my hours…', function (v) { g.purpose = v; touch(g); }));
+    two.appendChild(r); two.appendChild(p); f.appendChild(two);
+    f.appendChild(mapBox(g));
+    wrap.appendChild(f);
+
+    /* G - roadmap */
+    var gR = card('Roadmap · the 5 years broken down');
+    var rm = h('div', 'g5'), y0 = new Date().getFullYear(), i;
+    if (!g.roadmap || typeof g.roadmap !== 'object') g.roadmap = {};
+    for (i = 0; i < 5; i++) (function (yr) {
+      var c = h('div', 'gin' + (i === 0 ? ' gnow' : '')); c.appendChild(h('b', '', String(yr)));
+      c.appendChild(area(g.roadmap[yr], i === 0 ? 'this year' : 'by ' + yr, function (v) { g.roadmap[yr] = v; touch(g); }));
+      rm.appendChild(c);
+    })(y0 + i);
+    gR.appendChild(rm); wrap.appendChild(gR);
+
+    /* H + I */
+    var two2 = h('div', 'g2');
+    two2.appendChild(numberCard(g, S));
+    two2.appendChild(actionsCard(g, S));
+    wrap.appendChild(two2);
+
+    /* J - scorecard */
+    wrap.appendChild(scoreCard([g], S, 'Scorecard · 12 weeks, did I do my weekly actions?'));
+
+    /* L - obstacles */
+    var L = card('Obstacles · if this, then that');
+    if (!Array.isArray(g.obstacles)) g.obstacles = [];
+    g.obstacles.forEach(function (o, k) {
+      var row = h('div', 'gob');
+      row.appendChild(input(o.a, 'If…', function (v) { o.a = v; touch(g); }));
+      row.appendChild(h('span', 'garrow', '→'));
+      row.appendChild(input(o.b, 'then I…', function (v) { o.b = v; touch(g); }));
+      row.appendChild(btn('×', 'gx', function () { g.obstacles.splice(k, 1); touch(g); render(); }));
+      L.appendChild(row);
+    });
+    L.appendChild(btn('+ add an obstacle', 'gghost', function () { g.obstacles.push({ a: '', b: '' }); touch(g); render();
+      var all = document.querySelectorAll('#glRoot .gob input'); if (all.length) all[all.length - 2].focus(); }));
+    wrap.appendChild(L);
+
+    /* M - notes */
+    var M = card('Notes · newest first');
+    if (!Array.isArray(g.notes)) g.notes = [];
+    var nr = h('div', 'grow');
+    var ni = input('', 'Write a note about this goal…', function () {});
+    nr.appendChild(ni);
+    function addNote() { var t = ni.value.trim(); if (!t) return; g.notes.push({ d: today(), t: t }); touch(g); render(); }
+    ni.addEventListener('keydown', function (e) { if (e.key === 'Enter') addNote(); });
+    nr.appendChild(btn('Add', 'gsmall', addNote));
+    M.appendChild(nr);
+    g.notes.slice().reverse().forEach(function (n) {
+      var row = h('div', 'gline'); row.appendChild(h('span', 'gsm gw70', short(n.d))); row.appendChild(h('span', '', n.t)); M.appendChild(row);
+    });
+    wrap.appendChild(M);
+
+    /* finish / delete */
+    var foot = h('div', 'grow gmt');
+    foot.appendChild(btn(g.status === 'done' ? 'Make active again' : '🏆 Mark goal finished', 'gghost', function () {
+      g.status = g.status === 'done' ? 'active' : 'done'; touch(g); render(); }));
+    var del = btn('Delete goal', 'gghost gdanger', function () {
+      if (del.dataset.arm === '1') { g.deleted = true; touch(g); go('home'); if (window.toast) window.toast('Goal deleted. Its branch and tasks are untouched.'); return; }
+      del.dataset.arm = '1'; del.textContent = 'Tap again to delete (tasks stay)';
+      setTimeout(function () { if (del.isConnected) { del.dataset.arm = ''; del.textContent = 'Delete goal'; } }, 4000);
+    });
+    foot.appendChild(del);
+    wrap.appendChild(foot);
+  }
+
+  function mapBox(g) {
+    var box = h('div', 'gin gmt');
+    var hd = h('div', 'glab grow'); hd.appendChild(h('span', '', 'M · MASSIVE ACTION PLAN, from your tree'));
+    var bsel = h('select', 'gselect gr'); bsel.title = 'Which branch holds this goal\'s actions';
+    var o = h('option', '', g.branchId ? 'Change branch…' : 'Link a branch…'); o.value = ''; bsel.appendChild(o);
+    var on = h('option', '', '+ New branch named after this goal'); on.value = '__new'; bsel.appendChild(on);
+    if (window.walkTree) window.walkTree(function (n, depth) {
+      if (depth > 3 || !n || n.deleted || String(n.id).indexOf('__') === 0) return;
+      var op = h('option', '', new Array(depth + 1).join('   ') + (n.title || 'Untitled'));
+      op.value = n.id; if (n.id === g.branchId) op.selected = true; bsel.appendChild(op);
+    });
+    bsel.addEventListener('change', function () {
+      var v = bsel.value; if (!v) return;
+      if (v === '__new') {
+        var nn = { id: window.uid ? window.uid() : gid(), title: g.title || 'New goal', notes: '', kind: 'goal', done: false,
+          priority: 'normal', date: null, block: null, duration: null, repeat: null, tags: [], collapsed: false, children: [] };
+        D().tree.push(nn); v = nn.id;
+      }
+      g.branchId = v; touch(g); if (window.renderAll) window.renderAll(); render();
+    });
+    hd.appendChild(bsel); box.appendChild(hd);
+
+    var m = mapStats(g);
+    if (!m) { box.appendChild(h('div', 'gsm', 'Pick the branch of your tree that holds this goal\'s tasks. Its tasks become this plan, one copy: tick here or in the tree, both change.')); return box; }
+    var lk = h('div', 'gsm'); lk.appendChild(document.createTextNode('linked: ')); lk.appendChild(h('span', 'gtag', pathOf(g.branchId))); box.appendChild(lk);
+    box.appendChild(bar(m.total ? m.done * 100 / m.total : 0));
+    box.appendChild(h('div', 'gsm', m.done + ' of ' + m.total + ' done · ★ = high priority'));
+    m.kids.forEach(function (c) {
+      var row = h('div', 'gline');
+      var cb = h('input'); cb.type = 'checkbox'; cb.checked = isDone(c);
+      cb.addEventListener('change', function () { c.done = cb.checked; window.Store.save(); if (window.renderAll) window.renderAll(); render(); });
+      row.appendChild(cb);
+      row.appendChild(h('span', isDone(c) ? 'gdone' : '', c.title || 'Untitled'));
+      var meta = (c.priority === 'high' ? '★ ' : '') + (c.date ? short(c.date) : '');
+      if (meta) row.appendChild(h('span', 'gr gsm', meta));
+      box.appendChild(row);
+    });
+    var ar = h('div', 'grow gmt');
+    var ai = input('', '+ add an action (it goes into the branch)', function () {});
+    function addAct() {
+      var t = ai.value.trim(); if (!t) return;
+      var b = node(g.branchId); if (!b) return;
+      if (!Array.isArray(b.children)) b.children = [];
+      b.children.push({ id: window.uid ? window.uid() : gid(), title: t, notes: '', kind: 'task', done: false, priority: 'normal',
+        date: null, block: null, duration: null, repeat: null, tags: [], collapsed: false, children: [] });
+      window.Store.save(); if (window.renderAll) window.renderAll(); render();
+      setTimeout(function () { var x = document.querySelector('#glRoot .gmapadd'); if (x) x.focus(); }, 20);
+    }
+    ai.className = 'gmapadd';
+    ai.addEventListener('keydown', function (e) { if (e.key === 'Enter') addAct(); });
+    ar.appendChild(ai); ar.appendChild(btn('Add', 'gsmall', addAct));
+    box.appendChild(ar);
+    return box;
+  }
+
+  function numberCard(g, S) {
+    var c = card('The number · the result you\'re chasing');
+    if (!g.number || typeof g.number !== 'object') g.number = { label: '', start: 0, target: 0, log: [] };
+    var N = g.number; if (!Array.isArray(N.log)) N.log = [];
+    var cur = lastVal(g);
+    var top = h('div', 'grow');
+    top.appendChild(h('span', 'gbig', String(cur)));
+    top.appendChild(h('span', 'gsm', N.target ? 'of ' + N.target + (N.label ? ' ' + N.label : '') : 'set a target below'));
+    var pace = null;
+    if (N.target) {
+      var frac = Math.max(0, Math.min(1, (daysBetween(S.start, today()) + 1) / 84));
+      var need = (+N.start || 0) + ((+N.target) - (+N.start || 0)) * frac;
+      pace = cur >= need ? 'ahead of pace' : 'behind pace';
+      top.appendChild(h('span', 'gr ' + (cur >= need ? 'gok' : 'gwarn'), pace));
+    }
+    c.appendChild(top);
+    if (N.target) c.appendChild(paceChart(N, S));
+    var set = h('div', 'gnum');
+    function fld(lbl, el) { var w = h('label', 'gfld'); w.appendChild(h('span', 'gsm', lbl)); w.appendChild(el); set.appendChild(w); }
+    fld('What you count', input(N.label, 'new clients', function (v) { N.label = v; touch(g); }));
+    fld('Start', input(N.start, '0', function (v) { N.start = +v || 0; touch(g); }, 'number'));
+    fld('12-week target', input(N.target, '10', function (v, done) { N.target = +v || 0; touch(g); if (done) render(); }, 'number'));
+    c.appendChild(set);
+    var up = h('div', 'grow gmt');
+    var ui = input('', 'today\'s number', function () {}, 'number'); ui.className = 'gnumin';
+    function log() { if (ui.value === '') return; var t = today(), v = +ui.value;
+      N.log = N.log.filter(function (x) { return x.d !== t; }); N.log.push({ d: t, v: v });
+      N.log.sort(function (a, b) { return a.d < b.d ? -1 : 1; }); touch(g); render(); }
+    ui.addEventListener('keydown', function (e) { if (e.key === 'Enter') log(); });
+    up.appendChild(ui); up.appendChild(btn('Update', 'gsmall', log));
+    c.appendChild(up);
+    c.appendChild(h('div', 'gsm', 'You update it in the Sunday review. Habits are what you DO; the number is what you GET.'));
+    return c;
+  }
+  function paceChart(N, S) {
+    var ns = 'http://www.w3.org/2000/svg', W = 400, Hh = 110;
+    var svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + Hh); svg.setAttribute('class', 'gchart');
+    var lo = Math.min(+N.start || 0, +N.target), hi = Math.max(+N.start || 0, +N.target);
+    N.log.forEach(function (x) { lo = Math.min(lo, x.v); hi = Math.max(hi, x.v); });
+    if (hi === lo) hi = lo + 1;
+    function X(d) { return 10 + Math.max(0, Math.min(1, daysBetween(S.start, d) / 83)) * (W - 20); }
+    function Y(v) { return Hh - 10 - (v - lo) / (hi - lo) * (Hh - 20); }
+    var ln = document.createElementNS(ns, 'line');
+    ln.setAttribute('x1', 10); ln.setAttribute('y1', Y(+N.start || 0)); ln.setAttribute('x2', W - 10); ln.setAttribute('y2', Y(+N.target));
+    ln.setAttribute('stroke', '#6b7280'); ln.setAttribute('stroke-dasharray', '5 4'); svg.appendChild(ln);
+    var pts = N.log.filter(function (x) { return x.d >= S.start && x.d <= S.end; }).map(function (x) { return X(x.d) + ',' + Y(x.v); });
+    if (pts.length) {
+      pts.unshift('10,' + Y(+N.start || 0));
+      var pl = document.createElementNS(ns, 'polyline'); pl.setAttribute('points', pts.join(' '));
+      pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', '#4d8bff'); pl.setAttribute('stroke-width', '3'); svg.appendChild(pl);
+    }
+    return svg;
+  }
+
+  function actionsCard(g, S) {
+    var c = card('Weekly actions · what I\'ll do each week');
+    if (!Array.isArray(g.actions)) g.actions = [];
+    var ws = S.weekStart(Math.max(0, S.week));
+    g.actions.forEach(function (a, k) {
+      var row = h('div', 'gline');
+      row.appendChild(h('span', trackRec(a) ? '' : 'gsm', actionName(a)));
+      var n = countWeek(a, ws), p = per(a);
+      row.appendChild(h('span', 'gr ' + (n >= p ? 'gok' : ''), n + ' / '));
+      var pi = input(p, '', function (v) { a.per = Math.max(1, +v || 1); touch(g); }, 'number'); pi.className = 'gper'; pi.min = 1; pi.max = 50; pi.title = 'Times per week';
+      row.appendChild(pi); row.appendChild(h('span', 'gsm', '/ week'));
+      row.appendChild(btn('×', 'gx', function () { g.actions.splice(k, 1); touch(g); render(); }));
+      c.appendChild(row);
+    });
+    /* add: an existing habit / routine, or a new habit */
+    var ad = h('div', 'grow gmt');
+    var sel = h('select', 'gselect');
+    var o = h('option', '', 'Link a habit or routine…'); o.value = ''; sel.appendChild(o);
+    [['habits', 'Habit'], ['routines', 'Routine']].forEach(function (pr) {
+      ((D()[pr[0]]) || []).forEach(function (r) {
+        if (!r || g.actions.some(function (a) { return a.ref === r.id; })) return;
+        var op = h('option', '', pr[1] + ': ' + (r.name || r.title || 'Untitled')); op.value = pr[0] + '|' + r.id; sel.appendChild(op);
+      });
+    });
+    sel.addEventListener('change', function () { if (!sel.value) return; var p2 = sel.value.split('|');
+      g.actions.push({ src: p2[0], ref: p2[1] }); touch(g); render(); });
+    ad.appendChild(sel);
+    c.appendChild(ad);
+    var nw = h('div', 'grow');
+    var ni = input('', 'or type a new one, e.g. Call leads', function () {});
+    var np = input(3, '', function () {}, 'number'); np.className = 'gper'; np.title = 'Times per week';
+    function mk() { var t = ni.value.trim(); if (!t) return;
+      var d = D(); if (!Array.isArray(d.habits)) d.habits = []; if (!d.habitLog || typeof d.habitLog !== 'object') d.habitLog = {};
+      var id = window.uid ? window.uid() : gid();
+      d.habits.push({ id: id, name: t, color: g.color || '#1a73e8', freq: 'daily', targetPerWeek: Math.max(1, +np.value || 1) });
+      g.actions.push({ src: 'habits', ref: id, per: Math.max(1, +np.value || 1) }); touch(g); render(); }
+    ni.addEventListener('keydown', function (e) { if (e.key === 'Enter') mk(); });
+    nw.appendChild(ni); nw.appendChild(np); nw.appendChild(h('span', 'gsm', '/wk')); nw.appendChild(btn('Add', 'gsmall', mk));
+    c.appendChild(nw);
+    c.appendChild(h('div', 'gsm', 'Each one is a habit in your Habits tab. Tick it there and it counts here.'));
+    return c;
+  }
+
+  function scoreCard(gs, S, title) {
+    var c = card(title);
+    var grid = h('div', 'g12'), i;
+    grid.appendChild(h('span'));
+    for (i = 0; i < 12; i++) grid.appendChild(h('b', i === S.week ? 'gcur' : '', String(i + 1)));
+    var any = false;
+    gs.forEach(function (g) { (g.actions || []).forEach(function (a) {
+      if (!trackRec(a)) return; any = true;
+      grid.appendChild(h('span', 'gcl', (gs.length > 1 ? (g.title || '') + ': ' : '') + actionName(a)));
+      for (i = 0; i < 12; i++) {
+        var cls = 'gc';
+        if (i < S.week || (i === S.week)) {
+          var n = countWeek(a, S.weekStart(i)), p = per(a);
+          cls += n >= p ? ' f' : (n > 0 ? ' p' : (i < S.week ? ' x' : ' n'));
+        }
+        var cell = h('i', cls); if (i <= S.week) cell.title = 'Week ' + (i + 1) + ': ' + countWeek(a, S.weekStart(i)) + ' of ' + per(a);
+        grid.appendChild(cell);
+      }
+    }); });
+    if (!any) { c.appendChild(h('div', 'gsm', 'Add a weekly action and its week-by-week record shows here.')); return c; }
+    grid.appendChild(h('b', 'gcl', 'Week score'));
+    for (i = 0; i < 12; i++) {
+      var sc = i <= S.week ? weekScore(gs, S.weekStart(i)) : null;
+      grid.appendChild(h('span', 'gsc ' + scoreCls(sc), sc == null ? '' : sc + '%'));
+    }
+    c.appendChild(grid);
+    c.appendChild(h('div', 'gsm', 'Green = all done · yellow = part · red = missed. 85% or more is a winning week.'));
+    return c;
+  }
+
+  /* ================================================================ REVIEWS */
+  function pageMorning(wrap) {
+    var td = today(), T = day(td), gs = active(), S = sprint();
+    backBar(wrap, '☀️ Morning · ' + short(td) + ' · 5–10 min');
+    var c = card('Today\'s top 3', 'the 3 most impactful actions for today');
+    while (T.top.length < 3) T.top.push({ t: '', g: '', done: false });
+    T.top.forEach(function (it, k) {
+      var row = h('div', 'grow gtop');
+      row.appendChild(h('b', 'gn', String(k + 1)));
+      var ti = input(it.t, k === 0 ? 'The one that moves a goal most' : 'Action ' + (k + 1), function (v) { it.t = v; touch(T); });
+      row.appendChild(ti);
+      var sel = h('select', 'gselect'); var o = h('option', '', 'goal…'); o.value = ''; sel.appendChild(o);
+      gs.forEach(function (g) { var op = h('option', '', g.title || 'Untitled'); op.value = g.id; if (g.id === it.g) op.selected = true; sel.appendChild(op); });
+      sel.addEventListener('change', function () { it.g = sel.value; touch(T); });
+      row.appendChild(sel);
+      c.appendChild(row);
+    });
+    wrap.appendChild(c);
+    /* suggestions: weekly actions still short this week, and open MAP tasks */
+    var sg = card('💡 Suggested from your goals', 'tap + to put one in the first empty slot');
+    var ws = S.weekStart(Math.max(0, S.week)), left = 7 - Math.max(0, Math.min(7, daysBetween(ws, td)));
+    var anyS = false;
+    function sugg(text, gidv, note) {
+      anyS = true;
+      var row = h('div', 'gline'); row.appendChild(h('span', '', text)); if (note) row.appendChild(h('span', 'gsm', note));
+      row.appendChild(btn('+ add', 'gsmall gr', function () {
+        var slot = T.top.filter(function (x) { return !x.t; })[0];
+        if (!slot) { if (window.toast) window.toast('Your top 3 is full. Clear one first.'); return; }
+        slot.t = text; slot.g = gidv; touch(T); render(); }));
+      sg.appendChild(row);
+    }
+    gs.forEach(function (g) {
+      (g.actions || []).forEach(function (a) { if (!trackRec(a)) return; var n = countWeek(a, ws), p = per(a);
+        if (n < p) sugg(actionName(a), g.id, ' · ' + n + ' of ' + p + ' this week, ' + left + ' day' + (left === 1 ? '' : 's') + ' left'); });
+      var m = mapStats(g); if (m) m.kids.filter(function (k) { return !isDone(k); }).slice(0, 2).forEach(function (k) { sugg(k.title || 'Untitled', g.id, ' · ' + (g.title || 'goal')); });
+    });
+    if (!anyS) sg.appendChild(h('div', 'gsm', gs.length ? 'Nothing pending. Nice.' : 'Set up a goal first and suggestions appear here.'));
+    wrap.appendChild(sg);
+    var f = h('div', 'grow gmt');
+    f.appendChild(btn(T.morning ? '✓ Done (' + hm(T.morning) + ')' : 'Done, start my day', 'gprimary', function () { T.morning = T.morning || now(); touch(T); go('home'); }));
+    f.appendChild(h('span', 'gsm', 'Your top 3 also shows at the top of the Day view.'));
+    wrap.appendChild(f);
+  }
+
+  function pageEvening(wrap) {
+    var td = today(), T = day(td);
+    backBar(wrap, '🌙 Evening · ' + short(td) + ' · 5 min');
+    var c = card('What did I get done?');
+    var items = T.top.filter(function (x) { return x.t; });
+    if (!items.length) c.appendChild(h('div', 'gsm', 'No top 3 was set this morning.'));
+    items.forEach(function (it) {
+      var row = h('div', 'gline');
+      var cb = h('input'); cb.type = 'checkbox'; cb.checked = !!it.done;
+      cb.addEventListener('change', function () { it.done = cb.checked; touch(T); render(); });
+      row.appendChild(cb); row.appendChild(h('span', it.done ? 'gdone' : '', it.t));
+      if (!it.done) row.appendChild(btn('→ tomorrow', 'gsmall gr', function () {
+        var N = day(addDays(td, 1)); N.top = N.top.filter(function (x) { return x.t; });
+        if (N.top.length >= 3) { if (window.toast) window.toast('Tomorrow\'s top 3 is already full.'); return; }
+        N.top.push({ t: it.t, g: it.g, done: false }); it.moved = true; touch(N); touch(T);
+        if (window.toast) window.toast('Moved to tomorrow\'s top 3.'); render(); }));
+      if (it.moved) row.appendChild(h('span', 'gsm', ' moved'));
+      c.appendChild(row);
+    });
+    wrap.appendChild(c);
+    var s = card('How did today go?', '1–5');
+    var dots = h('div', 'gdots'), i;
+    for (i = 1; i <= 5; i++) (function (n) {
+      var b = btn(String(n), 'gdot' + ((T.score || 0) >= n ? ' on' : ''), function () { T.score = n; touch(T); render(); });
+      dots.appendChild(b);
+    })(i);
+    s.appendChild(dots);
+    s.appendChild(h('div', 'glab gmt', 'One line: what worked, what got in the way'));
+    s.appendChild(input(T.line, '', function (v) { T.line = v; touch(T); }));
+    wrap.appendChild(s);
+    var f = h('div', 'grow gmt');
+    f.appendChild(btn(T.evening ? '✓ Done (' + hm(T.evening) + ')' : 'Done for today', 'gprimary', function () { T.evening = T.evening || now(); touch(T); go('home'); }));
+    wrap.appendChild(f);
+  }
+
+  function pageSunday(wrap) {
+    var td = today(), T = day(td), gs = active(), S = sprint();
+    var ws = S.weekStart(Math.max(0, Math.min(11, S.week)));
+    backBar(wrap, '🗓 Sunday review · 20 min');
+    function step(n, title, sub) { var c = card(n + ' · ' + title, sub); wrap.appendChild(c); return c; }
+
+    var s1 = step(1, 'Score this week', 'filled in from your habit ticks');
+    var sc = weekScore(gs, ws);
+    s1.appendChild(h('div', 'gbig ' + scoreCls(sc), sc == null ? 'no weekly actions yet' : sc + '%'));
+    gs.forEach(function (g) { var x = weekScore([g], ws); if (x == null) return;
+      var r = h('div', 'gline'); r.appendChild(h('span', '', g.title || 'Untitled')); r.appendChild(h('span', 'gr ' + scoreCls(x), x + '%')); s1.appendChild(r); });
+
+    var s2 = step(2, 'Update the numbers');
+    gs.forEach(function (g) {
+      var N = g.number || {}; if (!N.target) return;
+      if (!Array.isArray(N.log)) N.log = [];
+      var r = h('div', 'gline'); r.appendChild(h('span', '', (g.title || 'Untitled') + ': ' + (N.label || 'the number')));
+      var i = input(lastVal(g), '', function (v, done) { if (!done || v === '') return; var t = today();
+        N.log = N.log.filter(function (x) { return x.d !== t; }); N.log.push({ d: t, v: +v });
+        N.log.sort(function (a, b) { return a.d < b.d ? -1 : 1; }); touch(g); }, 'number');
+      i.className = 'gper'; r.appendChild(i); r.appendChild(h('span', 'gsm', 'of ' + N.target)); s2.appendChild(r);
+    });
+    if (!gs.some(function (g) { return g.number && g.number.target; })) s2.appendChild(h('div', 'gsm', 'No goal has a number yet. Set one on the goal\'s page.'));
+
+    var s3 = step(3, 'Read your why', '30 seconds');
+    gs.forEach(function (g) { var r = h('div', 'gline'); r.appendChild(h('b', '', (g.title || 'Untitled') + ': '));
+      r.appendChild(h('span', 'gwhy', g.purpose || '(no purpose written yet)')); s3.appendChild(r); });
+
+    var s4 = step(4, 'Plan next week', 'put each one on a day in your calendar');
+    gs.forEach(function (g) { (g.actions || []).forEach(function (a) { if (!trackRec(a)) return;
+      var r = h('div', 'gline'); r.appendChild(h('span', '', actionName(a))); r.appendChild(h('span', 'gr gsm', per(a) + '× next week · ' + (g.title || ''))); s4.appendChild(r); }); });
+    s4.appendChild(btn('Open the Week view', 'gsmall', function () { if (window.setTab) window.setTab('week'); }));
+
+    var s5 = step(5, 'One note per goal', 'it goes into that goal\'s notes');
+    gs.forEach(function (g) {
+      var r = h('div', 'grow'); r.appendChild(h('b', 'gw120', g.title || 'Untitled'));
+      var ex = (g.notes || []).filter(function (n) { return n.d === td && n.sun; })[0];
+      var i = input(ex ? ex.t : '', 'How did this goal go this week?', function (v, done) {
+        if (!done) return; if (!Array.isArray(g.notes)) g.notes = [];
+        g.notes = g.notes.filter(function (n) { return !(n.d === td && n.sun); });
+        if (v.trim()) g.notes.push({ d: td, t: v.trim(), sun: true }); touch(g); });
+      r.appendChild(i); s5.appendChild(r);
+    });
+
+    var s6 = step(6, 'Adjust', 'behind pace? change an action, not the goal');
+    gs.forEach(function (g) { s6.appendChild(btn('Open ' + (g.title || 'goal'), 'gsmall', function () { go('goal:' + g.id); })); });
+
+    var f = h('div', 'grow gmt');
+    f.appendChild(btn(T.sunday ? '✓ Review done (' + hm(T.sunday) + ')' : 'Finish the review', 'gprimary', function () { T.sunday = T.sunday || now(); touch(T); go('home'); }));
+    wrap.appendChild(f);
+  }
+
+  function pageSprint(wrap) {
+    var H = home(), S = sprint(), gs = active(), td = today(), T = day(td), i, sum = 0, n = 0;
+    backBar(wrap, '🏁 Sprint ' + S.no + ' review · ' + short(S.start) + ' – ' + short(S.end));
+    for (i = 0; i <= Math.min(11, S.week); i++) { var x = weekScore(gs, S.weekStart(i)); if (x != null) { sum += x; n++; } }
+    var a = card('Grade the sprint');
+    a.appendChild(h('div', 'gbig ' + scoreCls(n ? sum / n : null), n ? 'Average week score ' + Math.round(sum / n) + '%' : 'No weekly actions tracked'));
+    gs.forEach(function (g) { var N = g.number || {}; if (!N.target) return;
+      a.appendChild(h('div', 'gline', (g.title || 'Untitled') + ': ' + lastVal(g) + ' of ' + N.target + (N.label ? ' ' + N.label : ''))); });
+    wrap.appendChild(a);
+    wrap.appendChild(scoreCard(gs, S, 'The whole sprint'));
+    var b = card('Each goal: keep, change or finish');
+    gs.forEach(function (g) {
+      var r = h('div', 'gline'); r.appendChild(h('span', '', g.title || 'Untitled'));
+      var bx = h('span', 'gr');
+      bx.appendChild(btn('Keep', 'gsmall', function () { if (window.toast) window.toast('Kept: ' + (g.title || 'goal')); }));
+      bx.appendChild(btn('Change', 'gsmall', function () { go('goal:' + g.id); }));
+      bx.appendChild(btn('🏆 Finish', 'gsmall', function () { g.status = 'done'; touch(g); render(); }));
+      r.appendChild(bx); b.appendChild(r);
+    });
+    wrap.appendChild(b);
+    var c = card('Re-rate your life areas', '1–10');
+    H.areas.forEach(function (x) {
+      var r = h('div', 'gline'); r.appendChild(h('span', '', x.name));
+      var sc = input(x.score, '', function (v) { x.score = Math.max(1, Math.min(10, +v || 1)); touch(H); }, 'number'); sc.className = 'gper';
+      r.appendChild(sc); c.appendChild(r);
+    });
+    wrap.appendChild(c);
+    var f = h('div', 'grow gmt');
+    f.appendChild(btn('Start Sprint ' + (S.no + 1) + ' today', 'gprimary', function () {
+      H.sprintNo = S.no + 1; H.sprintStart = mondayOf(td); T.sprint = now(); touch(T); touch(H); go('home'); }));
+    f.appendChild(h('span', 'gsm', 'Starts a fresh 12 weeks from this Monday. Your goals and their history stay.'));
+    wrap.appendChild(f);
+  }
+
+  /* ================================================================ TOP 3 ON THE DAY VIEW */
+  function dayStrip() {
+    var dv = document.getElementById('dayView');
+    if (!dv || !D()) return;
+    var old = document.getElementById('gTop3'); if (old) old.remove();
+    if (!goals().length) return;                               /* nobody using Goals sees nothing */
+    var sel = window.selectedDate || today(), T = peekDay(sel), items = T ? (T.top || []).filter(function (x) { return x.t; }) : [];
+    if (!items.length && sel !== today()) return;
+    var s = h('div'); s.id = 'gTop3';
+    s.appendChild(h('span', 'g3lab', 'Top 3'));
+    items.forEach(function (it) {
+      var l = h('label', 'g3it' + (it.done ? ' done' : ''));
+      var cb = h('input'); cb.type = 'checkbox'; cb.checked = !!it.done;
+      cb.addEventListener('change', function () { it.done = cb.checked; touch(T); l.className = 'g3it' + (it.done ? ' done' : ''); });
+      l.appendChild(cb); l.appendChild(document.createTextNode(' ' + it.t)); s.appendChild(l);
+    });
+    if (!items.length) s.appendChild(btn('Pick today\'s top 3', 'gsmall', function () { view = 'morning'; if (window.setTab) window.setTab('goals'); }));
+    dv.insertBefore(s, dv.firstChild);
+  }
+  function hookDay() {
+    var base = window.renderDay;
+    if (typeof base !== 'function' || base.__goals) return;
+    var w = function () { var r = base.apply(this, arguments); try { dayStrip(); } catch (e) {} return r; };
+    w.__goals = true; window.renderDay = w;
+  }
+
+  /* ================================================================ THE TAB */
+  function panelOn() { var p = document.getElementById('tabGoals'); return !!p && p.classList.contains('active'); }
+  function hookTab() {
+    var base = window.setTab;
+    if (typeof base !== 'function' || base.__goals) return;
+    var w = function (name) {
+      var p = document.getElementById('tabGoals');
+      if (name === 'goals') {
+        var r = base.apply(this, arguments);   /* lights the Goals button, leaves the panels alone */
+        ['tabDay', 'tabWeek', 'tabMonth', 'tabJournal', 'tabHabits'].forEach(function (id) { var x = document.getElementById(id); if (x) x.classList.remove('active'); });
+        if (p) p.classList.add('active');
+        window.__currentTab = 'goals';
+        render();
+        return r;
+      }
+      if (p) p.classList.remove('active');
+      return base.apply(this, arguments);
+    };
+    w.__goals = true; window.setTab = w;
+  }
+  /* the tab bar wired its click handlers at load; give the Goals button its own so it never
+     depends on which version of initTabs ran */
+  function wireButton() {
+    var b = document.querySelector('#tabsBar .tab[data-tab="goals"]');
+    if (!b || b.__goals) return;
+    b.__goals = true;
+    b.addEventListener('click', function (e) { e.stopImmediatePropagation(); window.setTab('goals'); }, true);
+  }
+
+  /* ================================================================ REMINDERS - one each, no repeats */
+  function remind(kind, text) {
+    var key = 'planner.goalrem.' + kind + '.' + today();
+    try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) {}
+    if (document.hidden && window.Notification && Notification.permission === 'granted') {
+      try { new Notification('Goals', { body: text, tag: 'planner-goals-' + kind }); } catch (e) {}
+    }
+    if (window.plannerBeep) { try { window.plannerBeep(); } catch (e) {} }
+    if (window.toast) window.toast(text);
+  }
+  function scan() {
+    if (!D() || !goals().length) return;
+    var H = home(); if (H.rem.on === false) return;
+    var td = today(), T = peekDay(td) || {}, m = nowMin(), dow = parse(td).getDay();
+    function due(t, done) { var x = toMin(t); return !done && m >= x && m < x + 60; }   /* missed = missed, no catch-up */
+    if (due(H.rem.morning, T.morning)) remind('morning', 'Morning: pick your top 3 for today (5–10 min).');
+    if (due(H.rem.evening, T.evening)) remind('evening', 'Evening check: what did you get done today? (5 min)');
+    if (dow === 0 && due(H.rem.sunday, sundayDoneOn(lastSunday()))) remind('sunday', 'Sunday review: score the week and adjust (20 min).');
+    if (td === addDays(sprint().end, 1) && due(H.rem.sunday, T.sprint)) remind('sprint', '12-week review is due: grade the sprint and set the next one.');
+  }
+
+  /* ================================================================ STYLE */
+  function style() {
+    if (document.getElementById('goalsCss')) return;
+    var s = document.createElement('style'); s.id = 'goalsCss';
+    s.textContent = [
+      '#tabGoals{display:none;flex:1;min-height:0;overflow:auto}',
+      '#tabGoals.active{display:flex;flex-direction:column}',
+      '#goalsView{flex:1;min-height:0;display:flex;flex-direction:column}',
+      '#glRoot{--gbg:#16181c;--gs:#1c1f26;--gs2:#20232a;--gl:#2e323a;--gt:#e6e8ec;--gd:#9aa1ab;--ga:#4d8bff;',
+      ' flex:1;min-height:0;overflow:auto;background:var(--gbg);color:var(--gt);font:14px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}',
+      '#glRoot *{box-sizing:border-box}',
+      '#glRoot .gwrap{max-width:920px;margin:0 auto;padding:14px 16px 80px}',
+      '#glRoot .gh1{font-size:20px;font-weight:700;margin:2px 0 12px}',
+      '#glRoot .gcard{background:var(--gs);border:1px solid var(--gl);border-radius:10px;padding:12px 14px;margin-bottom:12px}',
+      '#glRoot .ghd{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--gd);font-weight:700;margin-bottom:8px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}',
+      '#glRoot .gsub{text-transform:none;letter-spacing:0;font-weight:400;color:#6b7280}',
+      '#glRoot .gin{background:var(--gbg);border:1px solid var(--gl);border-radius:8px;padding:8px 10px}',
+      '#glRoot .gin.gnow{border-color:var(--ga)}',
+      '#glRoot .glab{font-size:11px;color:var(--gd);margin:6px 0 4px;letter-spacing:.03em}',
+      '#glRoot input[type=text],#glRoot input[type=number],#glRoot input[type=date],#glRoot input[type=time],#glRoot textarea,#glRoot select{',
+      ' background:var(--gs2);border:1px solid var(--gl);border-radius:7px;color:var(--gt);font:inherit;padding:6px 8px;outline:none;min-width:0}',
+      '#glRoot input[type=text],#glRoot textarea{width:100%}',
+      '#glRoot textarea{resize:vertical;min-height:44px}',
+      '#glRoot input:focus,#glRoot textarea:focus,#glRoot select:focus{border-color:rgba(77,139,255,.6)}',
+      '#glRoot input::placeholder,#glRoot textarea::placeholder{color:#4e555f}',
+      '#glRoot .gbtn{background:var(--gs2);border:1px solid var(--gl);color:var(--gt);border-radius:7px;padding:6px 12px;font:inherit;cursor:pointer;white-space:nowrap}',
+      '#glRoot .gbtn:hover{background:#262a32}',
+      '#glRoot .gsmall{padding:3px 10px;font-size:13px}',
+      '#glRoot .gprimary{background:var(--ga);border-color:var(--ga);color:#fff;font-weight:600}',
+      '#glRoot .gghost{background:transparent}',
+      '#glRoot .gdanger{color:#d96a6a;border-color:rgba(217,106,106,.45)}',
+      '#glRoot .gx{background:transparent;border:none;color:#6b7280;padding:2px 6px;font-size:16px}',
+      '#glRoot .gx:hover{color:#d96a6a;background:transparent}',
+      '#glRoot .grow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+      '#glRoot .grow>input[type=text]{flex:1 1 200px;width:auto}',
+      '#glRoot .gline{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #23262d;flex-wrap:wrap}',
+      '#glRoot .gline:first-of-type{border-top:0}',
+      '#glRoot .gr{margin-left:auto;display:inline-flex;gap:6px;align-items:center}',
+      '#glRoot .gsm{font-size:12.5px;color:var(--gd)}',
+      '#glRoot .gmt{margin-top:10px}',
+      '#glRoot .gbig{font-size:26px;font-weight:800}',
+      '#glRoot .gok{color:#22c55e}#glRoot .gwarn{color:#e0b25a}#glRoot .gbad{color:#e0857f}',
+      '#glRoot .gscore{margin-left:auto;font-weight:700}',
+      '#glRoot .gbar{height:8px;background:var(--gl);border-radius:6px;overflow:hidden;margin:6px 0 3px}',
+      '#glRoot .gbar i{display:block;height:100%;background:var(--ga)}',
+      '#glRoot .gtag{font-size:12px;background:#26324a;color:#9cc0ff;border-radius:10px;padding:2px 9px;white-space:nowrap;display:inline-block}',
+      '#glRoot .g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}',
+      '#glRoot .g2>.gcard{margin-bottom:12px}',
+      '#glRoot .g5{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}',
+      '#glRoot .g5 textarea{min-height:58px;font-size:13px;margin-top:4px}',
+      '#glRoot .gareas{display:flex;flex-wrap:wrap;gap:8px;align-items:center}',
+      '#glRoot .garea{display:flex;align-items:center;gap:4px;background:var(--gbg);border:1px solid var(--gl);border-radius:8px;padding:4px 4px 4px 6px}',
+      '#glRoot .garea .gareaname{width:110px}',
+      '#glRoot .garea .gareascore{width:56px}',
+      '#glRoot .gdate{width:auto}',
+      '#glRoot .ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}',
+      '#glRoot .ggoal{background:var(--gbg);border:1px solid var(--gl);border-top:3px solid var(--ga);border-radius:9px;padding:10px 12px;cursor:pointer}',
+      '#glRoot .ggoal:hover{border-color:#3d4350}',
+      '#glRoot .ggoaltitle{font-size:16px;font-weight:700;margin-bottom:4px}',
+      '#glRoot .gadd{display:flex;align-items:center;justify-content:center;color:var(--gd);border-style:dashed;border-top-style:dashed;border-top-width:1px;min-height:90px}',
+      '#glRoot .grt{display:grid;grid-template-columns:minmax(150px,auto) 1fr auto auto;gap:8px 12px;align-items:center}',
+      '#glRoot .grtwhen{display:flex;flex-direction:column;gap:3px}',
+      '#glRoot .grtwhen b{font-size:13.5px}',
+      '#glRoot .gtime{width:110px;font-size:12px !important;padding:2px 6px !important}',
+      '#glRoot .grtwhat{color:var(--gd);font-size:13px}',
+      '#glRoot .grtst{font-size:13px;white-space:nowrap}',
+      '#glRoot .gchk{display:flex;align-items:center;gap:6px;margin-top:8px;cursor:pointer}',
+      '#glRoot .gnav{display:flex;align-items:center;gap:10px;margin-bottom:12px}',
+      '#glRoot .gtitle{font-size:16px;font-weight:700}',
+      '#glRoot .ghead{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}',
+      '#glRoot .gtitlein{flex:1 1 260px;font-size:20px !important;font-weight:700;background:transparent !important;border-color:transparent !important;padding-left:0 !important}',
+      '#glRoot .gtitlein:focus{border-bottom-color:var(--ga) !important}',
+      '#glRoot .gcolor{width:34px;height:30px;border:1px solid var(--gl);border-radius:7px;background:var(--gs2);padding:2px;cursor:pointer}',
+      '#glRoot .gdone{text-decoration:line-through;color:#6b7280}',
+      '#glRoot .gchart{width:100%;height:110px;display:block;margin:4px 0}',
+      '#glRoot .gnum{display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px;margin-top:6px}',
+      '#glRoot .gfld{display:flex;flex-direction:column;gap:2px}',
+      '#glRoot .gfld input{width:100%}',
+      '#glRoot .gnumin{width:130px}',
+      '#glRoot .gper{width:64px}',
+      '#glRoot .g12{display:grid;grid-template-columns:minmax(120px,190px) repeat(12,1fr);gap:3px;font-size:12px;align-items:center}',
+      '#glRoot .g12 b{text-align:center;color:var(--gd);font-weight:600}',
+      '#glRoot .g12 b.gcur{color:var(--ga)}',
+      '#glRoot .g12 b.gcl{text-align:left;color:var(--gt)}',
+      '#glRoot .g12 .gcl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:6px}',
+      '#glRoot .gc{height:20px;border-radius:3px;background:var(--gl);display:block}',
+      '#glRoot .gc.f{background:#22a06b}#glRoot .gc.p{background:#e0b25a}#glRoot .gc.x{background:#d96a6a}#glRoot .gc.n{background:#23262d;outline:1px dashed #3a3f48}',
+      '#glRoot .gsc{text-align:center;font-size:11px}',
+      '#glRoot .gob{display:flex;gap:6px;align-items:center;margin-bottom:6px}',
+      '#glRoot .gob input{flex:1}',
+      '#glRoot .garrow{color:var(--gd)}',
+      '#glRoot .glink{color:#9cc0ff}',
+      '#glRoot .gw70{width:60px;flex:none}',
+      '#glRoot .gw120{width:120px;flex:none}',
+      '#glRoot .gwhy{font-style:italic;color:#c9ccd2}',
+      '#glRoot .gtop{margin-bottom:8px}',
+      '#glRoot .gn{width:24px;height:24px;border-radius:50%;background:var(--gl);display:inline-flex;align-items:center;justify-content:center;font-size:13px;flex:none}',
+      '#glRoot .gdots{display:flex;gap:8px}',
+      '#glRoot .gdot{width:40px;height:40px;border-radius:50%;padding:0}',
+      '#glRoot .gdot.on{background:var(--ga);border-color:var(--ga);color:#fff}',
+      '#gTop3{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid #2e323a;background:#1a2233;font-size:13px;color:#e6e8ec}',
+      '#gTop3 .g3lab{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#9cc0ff;font-weight:700}',
+      '#gTop3 .g3it{display:inline-flex;align-items:center;gap:5px;cursor:pointer}',
+      '#gTop3 .g3it.done{text-decoration:line-through;color:#6b7280}',
+      '#gTop3 .gbtn{background:#20232a;border:1px solid #2e323a;color:#e6e8ec;border-radius:7px;padding:2px 10px;font:inherit;cursor:pointer}',
+      '@media (max-width:700px){',
+      ' #glRoot .g2{grid-template-columns:1fr}',
+      ' #glRoot .g5{grid-template-columns:1fr 1fr}',
+      ' #glRoot .grt{grid-template-columns:1fr auto}',
+      ' #glRoot .grtwhat{grid-column:1/-1;margin-top:-4px}',
+      ' #glRoot .g12{grid-template-columns:90px repeat(12,1fr);font-size:10.5px}',
+      ' #glRoot .gnum{grid-template-columns:1fr 1fr}',
+      '}'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
+
+  /* ================================================================ BOOT */
+  function boot() {
+    style();
+    hookTab(); hookDay(); wireButton();
+    if (window.Store && window.Store.onChange) window.Store.onChange(function () {
+      if (!panelOn() || !root) return;
+      if (root.contains(document.activeElement) && document.activeElement !== root) return;   /* never redraw under their typing */
+      render();
+    });
+    setInterval(function () { hookTab(); hookDay(); wireButton(); try { scan(); } catch (e) {} }, 30000);
+    setTimeout(function () { hookTab(); hookDay(); try { dayStrip(); scan(); } catch (e) {} }, 2500);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 0); });
+  else setTimeout(boot, 0);
 })();
 </script>
 </body>
