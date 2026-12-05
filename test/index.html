@@ -7694,7 +7694,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-05 10:37 TEST</span>
+    <span id="buildStamp">build 2026-12-05 PREVIEW c144 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -49986,69 +49986,147 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   }
 
   /* ================================================================ GOALS HOME */
+  /* 2026-12-05, operator: "your page is not what we had before" - the shipped page was a FORM
+     (edit boxes everywhere) while the approved picture is a finished page you READ. Now every
+     section reads like the picture, and a small Edit on each section opens its boxes. */
+  var editing = {};
+  function ed(key) { return !!editing[key]; }
+  function edBtn(key) {
+    var b = btn(ed(key) ? 'Done' : '✎ Edit', 'gedit', function (e) { e.stopPropagation(); editing[key] = !editing[key]; render(); });
+    b.title = ed(key) ? 'Finish editing' : 'Edit this section';
+    return b;
+  }
+  function ecard(title, sub, key) { var c = card(title, sub); if (key) c.firstChild.appendChild(edBtn(key)); return c; }
+  function empty(text, key) { var e = h('div', 'gempty', text); e.addEventListener('click', function () { editing[key] = true; render(); }); return e; }
+  var AREA_COLORS = ['#5fbf7f', '#4d8bff', '#e0b25a', '#b07cf0', '#e0857f', '#2bb5c0'];
+  function areaColor(name) {
+    var a = home().areas, i;
+    for (i = 0; i < a.length; i++) if (a[i].name === name) return a[i].color || AREA_COLORS[i % AREA_COLORS.length];
+    return '#6b7280';
+  }
+  function dot(color) { var d = h('span', 'gdotc'); d.style.background = color; return d; }
+
+  /* pace of the number: where you are vs where you should be by now */
+  function pace(g, S) {
+    var N = g.number || {}; if (!N.target) return null;
+    var start = +N.start || 0, target = +N.target, cur = lastVal(g);
+    var span = target - start || 1;
+    var frac = Math.max(0, Math.min(1, (daysBetween(S.start, today()) + 1) / 84));
+    var got = Math.max(0, Math.min(1, (cur - start) / span));
+    var diff = got - frac;
+    var word = diff > 0.05 ? 'ahead of pace' : (diff < -0.05 ? 'behind pace' : 'on pace');
+    return { cur: cur, target: target, got: got, frac: frac, word: word,
+             textCls: diff < -0.05 ? 'gbad' : 'gok', barCls: diff < -0.05 ? 'r' : (diff > 0.05 ? '' : 'g') };
+  }
+  function paceBar(p) {
+    var b = bar(p.got * 100, p.barCls), t = h('u'); t.style.left = (p.frac * 100) + '%'; b.appendChild(t); return b;
+  }
+  function headline(g, S) {
+    var N = g.number || {};
+    if (N.target) return N.target + (N.label ? ' ' + N.label : '') + ' by ' + short(S.end);
+    return String(g.result || '').split('\n')[0];
+  }
+
   function pageHome(wrap) {
     var H = home(), S = sprint(), gs = active();
     wrap.appendChild(h('div', 'gh1', 'Goals'));
 
     /* A - vision */
-    var a = card('5-year vision');
-    a.appendChild(h('div', 'glab', 'Where do I want to be in 5 years?'));
-    a.appendChild(area(H.vision, 'In 5 years I am…', function (v) { H.vision = v; touch(H); }));
-    a.appendChild(h('div', 'glab', 'Who I\'m becoming'));
-    a.appendChild(input(H.identity, 'Someone who keeps the promises I make to myself', function (v) { H.identity = v; touch(H); }));
+    var a = ecard('My 5-year vision', '', 'A');
+    if (ed('A')) {
+      a.appendChild(h('div', 'glab', 'Where do I want to be in 5 years?'));
+      a.appendChild(area(H.vision, 'By 2031 I…', function (v) { H.vision = v; touch(H); }));
+      a.appendChild(h('div', 'glab', 'Who I\'m becoming'));
+      a.appendChild(input(H.identity, 'Someone who keeps the promises I make to myself', function (v) { H.identity = v; touch(H); }));
+    } else {
+      if (H.vision) a.appendChild(h('div', 'gquote', '“' + H.vision + '”'));
+      else a.appendChild(empty('+ Write your 5-year vision', 'A'));
+      if (H.identity) a.appendChild(h('div', 'gident', 'Who I\'m becoming: ' + H.identity));
+    }
     wrap.appendChild(a);
 
     /* B - life areas */
-    var b = card('Life areas', 'rate each 1–10, re-rate every 12 weeks');
-    var ar = h('div', 'gareas');
-    H.areas.forEach(function (x, i) {
-      var c = h('div', 'garea');
-      var nm = input(x.name, 'Area', function (v, done) { x.name = v; if (done) touch(H); else H.updatedAt = now(); });
-      nm.className = 'gareaname';
-      var sc = input(x.score, '', function (v) { x.score = Math.max(1, Math.min(10, +v || 1)); touch(H); }, 'number');
-      sc.min = 1; sc.max = 10; sc.className = 'gareascore';
-      var del = btn('×', 'gx', function () { H.areas.splice(i, 1); touch(H); render(); });
-      del.title = 'Remove this area';
-      c.appendChild(nm); c.appendChild(sc); c.appendChild(del); ar.appendChild(c);
-    });
-    ar.appendChild(btn('+ area', 'gghost', function () { H.areas.push({ name: 'New area', score: 5 }); touch(H); render(); }));
-    b.appendChild(ar);
+    var b = ecard('Life areas · how I rate each one today (1–10)', '', 'B');
+    if (ed('B')) {
+      var ar = h('div', 'gareas');
+      H.areas.forEach(function (x, i) {
+        var c = h('div', 'garea');
+        var nm = input(x.name, 'Area', function (v, done) { x.name = v; if (done) touch(H); });
+        nm.className = 'gareaname';
+        var sc = input(x.score, '', function (v) { rate(x, v); touch(H); }, 'number');
+        sc.min = 1; sc.max = 10; sc.className = 'gareascore';
+        var del = btn('×', 'gx', function () { H.areas.splice(i, 1); touch(H); render(); });
+        del.title = 'Remove this area';
+        c.appendChild(nm); c.appendChild(sc); c.appendChild(del); ar.appendChild(c);
+      });
+      ar.appendChild(btn('+ area', 'gghost', function () { H.areas.push({ name: 'New area', score: 5 }); touch(H); render(); }));
+      b.appendChild(ar);
+    } else {
+      var g4 = h('div', 'g4');
+      H.areas.forEach(function (x, i) {
+        var c = h('div', 'gin');
+        var t = h('div', 'gareat'); t.appendChild(dot(x.color || AREA_COLORS[i % AREA_COLORS.length])); t.appendChild(h('b', '', x.name)); c.appendChild(t);
+        c.appendChild(h('div', 'gbig', String(x.score)));
+        var n = gs.filter(function (g) { return g.area === x.name; }).length;
+        var sub = n ? n + ' goal' + (n > 1 ? 's' : '') : 'no goal yet';
+        if (x.prev != null && x.prevDate) sub += ' · was ' + x.prev + ' in ' + MON[parse(x.prevDate).getMonth()];
+        c.appendChild(h('div', 'gsm', sub));
+        g4.appendChild(c);
+      });
+      if (!H.areas.length) g4.appendChild(empty('+ Add a life area', 'B'));
+      b.appendChild(g4);
+    }
     wrap.appendChild(b);
 
     /* C - sprint */
-    var c = card('Sprint ' + S.no + ' · ' + short(S.start) + ' – ' + short(S.end));
-    var row = h('div', 'grow');
+    var c = h('div', 'gcard');
     var wk = S.week + 1;
-    row.appendChild(h('span', 'gbig', wk > 12 ? 'Sprint over' : (wk < 1 ? 'Starts ' + short(S.start) : 'Week ' + wk + ' of 12')));
+    var top = h('div', 'gsprint');
+    var left = h('div', 'gsprintl');
+    var lh = h('div', 'ghd', 'Current 12-week sprint'); lh.appendChild(edBtn('C')); left.appendChild(lh);
+    left.appendChild(h('div', 'gsprintt', 'Sprint ' + S.no + ' · ' + short(S.start) + ' – ' + short(S.end) + ' · ' +
+      (wk > 12 ? 'finished' : (wk < 1 ? 'starts ' + short(S.start) : 'week ' + wk + ' of 12'))));
+    top.appendChild(left);
     var ws = weekScore(gs, S.weekStart(Math.max(0, Math.min(11, S.week))));
-    var sc2 = h('span', 'gscore ' + scoreCls(ws), ws == null ? 'no weekly actions yet' : 'this week ' + ws + '%');
-    row.appendChild(sc2);
-    c.appendChild(row);
+    var right = h('div', 'gsprintr');
+    right.appendChild(h('div', 'gsm', 'this week\'s score'));
+    right.appendChild(h('div', 'gpct ' + (ws == null ? '' : (ws >= 85 ? 'gok' : 'gwarn')), ws == null ? '–' : ws + '%'));
+    right.appendChild(h('div', 'gsm', ws == null ? 'add weekly actions to a goal' : 'of goal actions done · 85% = a winning week'));
+    top.appendChild(right);
+    c.appendChild(top);
     c.appendChild(bar(Math.max(0, Math.min(12, wk)) * 100 / 12));
-    var sr = h('div', 'grow gsm');
-    sr.appendChild(h('span', '', '85% or more = a winning week · sprint start'));
-    var sd = input(S.start, '', function (v, done) { if (done && v) { H.sprintStart = v; touch(H); render(); } }, 'date');
-    sd.className = 'gdate'; sr.appendChild(sd);
-    c.appendChild(sr);
+    if (ed('C')) {
+      var sr = h('div', 'grow gmt gsm');
+      sr.appendChild(h('span', '', 'Sprint starts on'));
+      var sd = input(S.start, '', function (v, done) { if (done && v) { H.sprintStart = v; touch(H); render(); } }, 'date');
+      sd.className = 'gdate'; sr.appendChild(sd);
+      c.appendChild(sr);
+    }
     wrap.appendChild(c);
 
     /* D - goals */
-    var d = card('My goals', gs.length ? gs.length + ' active' : 'none yet');
-    var grid = h('div', 'ggrid');
+    var grid = h('div', 'ggrid gmt');
     gs.forEach(function (g) {
-      var gc = h('div', 'ggoal'); gc.tabIndex = 0;
-      gc.style.borderTopColor = g.color || '#4d8bff';
-      var t = h('div', 'ggoaltitle', g.title || 'Untitled goal'); gc.appendChild(t);
-      if (g.area) gc.appendChild(h('span', 'gtag', g.area));
-      var m = mapStats(g);
-      if (m) { gc.appendChild(bar(m.total ? m.done * 100 / m.total : 0)); gc.appendChild(h('div', 'gsm', m.done + ' of ' + m.total + ' actions done')); }
-      else gc.appendChild(h('div', 'gsm', 'No branch linked yet'));
-      var nm = g.number || {};
-      if (nm.target) gc.appendChild(h('div', 'gsm', 'The number: ' + lastVal(g) + ' of ' + nm.target + (nm.label ? ' ' + nm.label : '')));
+      var gc = h('div', 'gcard ggoal'); gc.tabIndex = 0;
+      var t = h('div', 'ggoalhd'); t.appendChild(dot(g.color || areaColor(g.area)));
+      t.appendChild(h('b', 'ggoaltitle', g.title || 'Untitled goal'));
+      if (g.branchId && node(g.branchId)) t.appendChild(h('span', 'gtag', pathOf(g.branchId)));
+      gc.appendChild(t);
+      var hl = headline(g, S);
+      gc.appendChild(h('div', 'ghead2', hl || 'Open to set the result'));
+      var p = pace(g, S);
+      if (p) {
+        gc.appendChild(paceBar(p));
+        var pl = h('div', 'gsm'); pl.appendChild(document.createTextNode(p.cur + ' of ' + p.target + ' · '));
+        pl.appendChild(h('span', p.textCls, p.word)); gc.appendChild(pl);
+      } else {
+        var m = mapStats(g);
+        if (m) { gc.appendChild(bar(m.total ? m.done * 100 / m.total : 0)); gc.appendChild(h('div', 'gsm', m.done + ' of ' + m.total + ' actions done')); }
+      }
       (g.actions || []).forEach(function (a2) {
         if (!trackRec(a2)) return;
         var n2 = countWeek(a2, S.weekStart(Math.max(0, S.week))), p2 = per(a2);
-        var r2 = h('div', 'gline'); r2.appendChild(h('span', '', actionName(a2)));
+        var r2 = h('div', 'gline'); r2.appendChild(h('span', '', actionName(a2) + ' this week'));
         r2.appendChild(h('span', 'gr ' + (n2 >= p2 ? 'gok' : ''), n2 + ' / ' + p2));
         gc.appendChild(r2);
       });
@@ -50056,83 +50134,104 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       gc.addEventListener('keydown', function (e) { if (e.key === 'Enter') go('goal:' + g.id); });
       grid.appendChild(gc);
     });
-    var add = h('div', 'ggoal gadd', '+ New goal'); add.tabIndex = 0;
+    var add = h('div', 'gcard ggoal gadd', '+ New goal'); add.tabIndex = 0;
     add.addEventListener('click', newGoal);
+    add.addEventListener('keydown', function (e) { if (e.key === 'Enter') newGoal(); });
     grid.appendChild(add);
-    d.appendChild(grid);
+    wrap.appendChild(grid);
+    if (gs.some(function (g) { return pace(g, S); }))
+      wrap.appendChild(h('div', 'gsm gfoot', 'The white tick on each bar shows where you should be by now. Ahead of it is green, behind it is red.'));
     var fin = goals().filter(function (x) { return x.status === 'done'; });
     if (fin.length) {
-      var tr = h('div', 'gsm gmt', '🏆 Finished: ');
+      var tr = h('div', 'gsm gfoot', '🏆 Finished: ');
       fin.forEach(function (g) { var l = h('a', 'glink', g.title || 'Untitled'); l.href = '#'; l.addEventListener('click', function (e) { e.preventDefault(); go('goal:' + g.id); }); tr.appendChild(l); tr.appendChild(document.createTextNode('  ')); });
-      d.appendChild(tr);
+      wrap.appendChild(tr);
     }
-    wrap.appendChild(d);
 
     /* E - review routine */
     wrap.appendChild(routineCard(gs));
+  }
+
+  /* keep the old rating so the card can say "was 4 in Sep" */
+  function rate(x, v) {
+    var s = Math.max(1, Math.min(10, +v || 1));
+    if (s === x.score) return;
+    if (x.rateDay !== today()) { x.prev = x.score; x.prevDate = x.rateDay || today(); }
+    x.score = s; x.rateDay = today();
   }
 
   function lastVal(g) { var l = (g.number && g.number.log) || []; return l.length ? l[l.length - 1].v : ((g.number && g.number.start) || 0); }
 
   function newGoal() {
     var g = G(), id = gid(), n = goals().length;
-    var colors = ['#4d8bff', '#22a06b', '#d98c2b', '#b07cf0', '#e0857f', '#2bb5c0'];
+    var colors = ['#4d8bff', '#5fbf7f', '#e0b25a', '#b07cf0', '#e0857f', '#2bb5c0'];
     g[id] = { id: id, kind: 'goal', title: '', area: '', color: colors[n % colors.length],
       result: '', purpose: '', branchId: null, roadmap: {}, number: { label: '', start: 0, target: 0, log: [] },
       actions: [], obstacles: [], notes: [], status: 'active', order: n, created: now(), updatedAt: now() };
     window.Store.save();
+    editing['g:' + id + ':head'] = true; editing['g:' + id + ':F'] = true;
     go('goal:' + id);
     setTimeout(function () { var t = document.querySelector('#glRoot .gtitlein'); if (t) t.focus(); }, 30);
   }
 
   /* E - the review routine (Once / morning / evening / Sunday / 12 weeks) */
   function routineCard(gs) {
-    var H = home(), S = sprint(), td = today(), T = peekDay(td) || {};
-    var e = card('My review routine', H.rem.on ? 'one reminder for each review' : 'reminders off');
+    var H = home(), S = sprint(), td = today(), T = peekDay(td) || {}, m = nowMin(), dow = parse(td).getDay();
+    var e = ecard('My review routine', H.rem.on === false ? 'reminders off' : '', 'E');
     var grid = h('div', 'grt');
-    function line(when, what, status, stCls, label, fn, remKey) {
-      var w = h('div', 'grtwhen'); w.appendChild(h('b', '', when));
-      if (remKey) {
-        var t = input(H.rem[remKey], '', function (v, done) { if (done) { H.rem[remKey] = v; touch(H); } }, 'time');
-        t.className = 'gtime'; t.title = 'Reminder time'; w.appendChild(t);
-      }
+    function line(icon, when, sub, what, status, pill, label, primary, fn) {
+      var w = h('div', 'grtwhen'); w.appendChild(h('b', '', (icon ? icon + ' ' : '') + when)); w.appendChild(h('span', 'gsm', sub));
       grid.appendChild(w);
       grid.appendChild(h('div', 'grtwhat', what));
-      grid.appendChild(h('div', 'grtst ' + (stCls || ''), status));
-      var bb = h('div'); bb.appendChild(btn(label, 'gsmall', fn)); grid.appendChild(bb);
+      var pc = h('div'); pc.appendChild(h('span', 'gpill ' + pill, status)); grid.appendChild(pc);
+      var bb = h('div'); bb.appendChild(btn(label, primary ? 'gprimary gwide' : 'gout gwide', fn)); grid.appendChild(bb);
     }
-    line('Once', 'Set your goals and the purpose behind each one',
-      gs.length ? '✓ ' + gs.length + ' goal' + (gs.length > 1 ? 's' : '') + ' set' : 'not yet',
-      gs.length ? 'gok' : 'gwarn', gs.length ? 'Edit' : 'Start', function () { if (gs.length) go('goal:' + gs[0].id); else newGoal(); });
+    var first = goals().map(function (g) { return String(g.created || '').slice(0, 10); }).sort()[0];
+    line('', 'Once', 'at the start', 'Set your major goals and the purpose behind each one',
+      gs.length ? '✓ ' + gs.length + ' goal' + (gs.length > 1 ? 's' : '') + ' set' + (first ? ' · ' + short(first) : '') : 'not yet',
+      gs.length ? 'ok' : 'warn', gs.length ? 'Edit' : 'Start', !gs.length,
+      function () { if (gs.length) go('goal:' + gs[0].id); else newGoal(); });
 
-    var mor = T.morning ? '✓ done today ' + hm(T.morning) : (nowMin() > toMin(H.rem.morning) + 60 ? 'missed today' : 'due ' + hm24(H.rem.morning));
-    line('Every morning · 5–10 min', 'Pick the 3 most impactful actions for today', mor,
-      T.morning ? 'gok' : (mor.indexOf('missed') === 0 ? 'gbad' : ''), T.morning ? 'Open' : 'Start', function () { go('morning'); }, 'morning');
+    var mt = toMin(H.rem.morning);
+    if (T.morning) line('☀️', 'Every morning', '5–10 min', 'Pick the most impactful actions for today (your top 3)', '✓ done today ' + hm(T.morning), 'ok', 'Open', false, function () { go('morning'); });
+    else if (m > mt + 60) line('☀️', 'Every morning', '5–10 min', 'Pick the most impactful actions for today (your top 3)', 'missed today', 'bad', 'Start', false, function () { go('morning'); });
+    else line('☀️', 'Every morning', '5–10 min', 'Pick the most impactful actions for today (your top 3)', (m >= mt ? 'due now' : 'at ' + hm24(H.rem.morning)), m >= mt ? 'warn' : 'grey', 'Start', m >= mt, function () { go('morning'); });
 
-    var eve = T.evening ? '✓ done ' + hm(T.evening) : (nowMin() > toMin(H.rem.evening) + 180 ? 'missed' : 'due tonight ' + hm24(H.rem.evening));
-    line('Every evening · 5 min', 'Look at what you got done today', eve,
-      T.evening ? 'gok' : (eve.indexOf('missed') === 0 ? 'gbad' : ''), T.evening ? 'Open' : 'Start', function () { go('evening'); }, 'evening');
+    var et = toMin(H.rem.evening);
+    if (T.evening) line('🌙', 'Every evening', '5 min', 'Look at what you got done today', '✓ done ' + hm(T.evening), 'ok', 'Open', false, function () { go('evening'); });
+    else if (m > et + 180) line('🌙', 'Every evening', '5 min', 'Look at what you got done today', 'missed', 'bad', 'Start', false, function () { go('evening'); });
+    else line('🌙', 'Every evening', '5 min', 'Look at what you got done today', (m >= et ? 'due now' : 'due tonight · ' + hm24(H.rem.evening)), 'warn', 'Start', true, function () { go('evening'); });
 
-    var sun = lastSunday(), sunDone = sundayDoneOn(sun), dToSun = (7 - parse(td).getDay()) % 7;
-    var sunSt = sunDone ? '✓ done ' + short(sunDone) : (parse(td).getDay() === 0 ? 'due today ' + hm24(H.rem.sunday) : (sun < td && !sunDone && reviewedEver() ? 'missed last Sunday' : 'in ' + dToSun + ' day' + (dToSun > 1 ? 's' : '')));
-    line('Every Sunday · 20 min', 'Review your numbers and adjust the plan', sunSt,
-      sunDone ? 'gok' : (sunSt.indexOf('missed') === 0 ? 'gbad' : ''), parse(td).getDay() === 0 ? 'Start' : 'Start early', function () { go('sunday'); }, 'sunday');
+    var sun = lastSunday(), sunDone = sundayDoneOn(sun), dToSun = (7 - dow) % 7, nextSun = addDays(td, dToSun);
+    var what4 = 'Review measurable progress and adjust your strategy';
+    if (sunDone) line('🗓️', 'Every Sunday', '20 min', what4, '✓ done ' + short(sunDone), 'ok', 'Open', false, function () { go('sunday'); });
+    else if (dow === 0) line('🗓️', 'Every Sunday', '20 min', what4, 'due today · ' + hm24(H.rem.sunday), 'warn', 'Start', true, function () { go('sunday'); });
+    else line('🗓️', 'Every Sunday', '20 min', what4, 'in ' + dToSun + ' day' + (dToSun > 1 ? 's' : '') + ' · Sun ' + short(nextSun), 'grey', 'Start early', false, function () { go('sunday'); });
 
-    var left = daysBetween(td, S.end);
-    line('Every 12 weeks · ~1 hour', 'Re-evaluate your priorities and how you did',
-      left < 0 ? 'due now' : short(addDays(S.end, 1)) + ' · in ' + Math.ceil((left + 1) / 7) + ' wk', left < 0 ? 'gwarn' : '',
-      left < 0 ? 'Start' : 'Preview', function () { go('sprint'); });
+    var leftD = daysBetween(td, S.end), wl = Math.ceil((leftD + 1) / 7);
+    var what5 = 'Re-evaluate your major priorities and overall performance';
+    if (leftD < 0) line('🏁', 'Every 12 weeks', 'about 1 hour', what5, 'due now', 'warn', 'Start', true, function () { go('sprint'); });
+    else line('🏁', 'Every 12 weeks', 'about 1 hour', what5, short(addDays(S.end, 1)) + ' · ' + wl + ' week' + (wl > 1 ? 's' : '') + ' left', 'grey', 'Preview', false, function () { go('sprint'); });
     e.appendChild(grid);
 
-    var st = h('div', 'gsm gmt');
-    st.textContent = streak('morning') + ' mornings and ' + streak('evening') + ' evenings in a row · Sundays: ' + last4();
-    e.appendChild(st);
-    var tg = h('label', 'gsm gchk');
-    var cb = h('input'); cb.type = 'checkbox'; cb.checked = H.rem.on !== false;
-    cb.addEventListener('change', function () { H.rem.on = cb.checked; touch(H); render();
-      if (cb.checked && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (x) {} } });
-    tg.appendChild(cb); tg.appendChild(document.createTextNode(' Remind me (one reminder each, no repeats)'));
-    e.appendChild(tg);
+    e.appendChild(h('div', 'gsm gstreak', '🔥 Streak: ' + streak('morning') + ' mornings and ' + streak('evening') + ' evenings in a row · last 4 Sundays: ' + last4()));
+
+    if (ed('E')) {
+      var rr = h('div', 'grow gmt gsm');
+      rr.appendChild(h('span', '', 'Reminder times:'));
+      [['morning', 'Morning'], ['evening', 'Evening'], ['sunday', 'Sunday']].forEach(function (k) {
+        var l = h('label', 'gfldin'); l.appendChild(h('span', '', k[1]));
+        var t = input(H.rem[k[0]], '', function (v, done) { if (done && v) { H.rem[k[0]] = v; touch(H); } }, 'time');
+        t.className = 'gtime'; l.appendChild(t); rr.appendChild(l);
+      });
+      e.appendChild(rr);
+      var tg = h('label', 'gsm gchk');
+      var cb = h('input'); cb.type = 'checkbox'; cb.checked = H.rem.on !== false;
+      cb.addEventListener('change', function () { H.rem.on = cb.checked; touch(H); render();
+        if (cb.checked && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (x) {} } });
+      tg.appendChild(cb); tg.appendChild(document.createTextNode(' Remind me (one reminder for each review, no repeats)'));
+      e.appendChild(tg);
+    }
     return e;
   }
   function toMin(s) { var p = String(s || '0:0').split(':'); return (+p[0] || 0) * 60 + (+p[1] || 0); }
@@ -50143,7 +50242,6 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     for (i = -2; i <= 6; i++) { s = peekDay(addDays(sun, i)); if (s && s.sunday) return addDays(sun, i); }
     return null;
   }
-  function reviewedEver() { var gd = (D() && D().goalDays) || {}, k; for (k in gd) if (gd[k] && gd[k].sunday) return true; return false; }
   function streak(kind) {
     var n = 0, s = today(), x = peekDay(s);
     if (!(x && x[kind])) s = addDays(s, -1);     /* today not done yet does not break it */
@@ -50162,80 +50260,109 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   function pageGoal(wrap, id) {
     var g = G()[id];
     if (!g || g.deleted) { go('home'); return; }
-    var S = sprint();
+    var S = sprint(), K = 'g:' + id + ':';
     backBar(wrap, '');
+
+    /* header: name, life area, colour */
     var head = h('div', 'ghead');
-    var ti = input(g.title, 'Name this goal (e.g. Business)', function (v) { g.title = v; touch(g); });
-    ti.className = 'gtitlein'; head.appendChild(ti);
-    var sel = h('select', 'gselect'); sel.title = 'Life area';
-    var o0 = h('option', '', 'Life area…'); o0.value = ''; sel.appendChild(o0);
-    home().areas.forEach(function (a) { var o = h('option', '', a.name); o.value = a.name; if (a.name === g.area) o.selected = true; sel.appendChild(o); });
-    sel.addEventListener('change', function () { g.area = sel.value; touch(g); });
-    head.appendChild(sel);
-    var col = h('input'); col.type = 'color'; col.value = g.color || '#4d8bff'; col.className = 'gcolor'; col.title = 'Goal colour';
-    col.addEventListener('change', function () { g.color = col.value; touch(g); });
-    head.appendChild(col);
+    if (ed(K + 'head')) {
+      var ti = input(g.title, 'Name this goal (e.g. Business)', function (v) { g.title = v; touch(g); });
+      ti.className = 'gtitlein'; head.appendChild(ti);
+      var sel = h('select', 'gselect'); sel.title = 'Life area';
+      var o0 = h('option', '', 'Life area…'); o0.value = ''; sel.appendChild(o0);
+      home().areas.forEach(function (a) { var o = h('option', '', a.name); o.value = a.name; if (a.name === g.area) o.selected = true; sel.appendChild(o); });
+      sel.addEventListener('change', function () { g.area = sel.value; touch(g); });
+      head.appendChild(sel);
+      var col = h('input'); col.type = 'color'; col.value = g.color || '#4d8bff'; col.className = 'gcolor'; col.title = 'Goal colour';
+      col.addEventListener('change', function () { g.color = col.value; touch(g); });
+      head.appendChild(col);
+    } else {
+      head.appendChild(dot(g.color || areaColor(g.area)));
+      head.appendChild(h('span', 'gpagetitle', g.title || 'Untitled goal'));
+      if (g.area) head.appendChild(h('span', 'gtag', g.area));
+    }
+    head.appendChild(edBtn(K + 'head'));
     wrap.appendChild(head);
 
     /* F - RPM: Result, Purpose, then the Massive Action Plan */
-    var f = card('The goal · RPM');
+    var f = ecard('The goal · RPM', '', K + 'F');
     var two = h('div', 'g2');
-    var r = h('div', 'gin'); r.appendChild(h('div', 'glab', 'R · RESULT, what exactly do I want?'));
-    r.appendChild(area(g.result, 'A business paying $20k/month, no weekend work', function (v) { g.result = v; touch(g); }));
-    var p = h('div', 'gin'); p.appendChild(h('div', 'glab', 'P · PURPOSE, why does it matter?'));
-    p.appendChild(area(g.purpose, 'Freedom to choose my hours…', function (v) { g.purpose = v; touch(g); }));
+    var r = h('div', 'gin'); r.appendChild(h('div', 'gsm', 'R · RESULT, what exactly do I want?'));
+    var p = h('div', 'gin'); p.appendChild(h('div', 'gsm', 'P · PURPOSE, why does it matter?'));
+    if (ed(K + 'F')) {
+      r.appendChild(area(g.result, 'A business paying $20k/month, no weekend work', function (v) { g.result = v; touch(g); }));
+      p.appendChild(area(g.purpose, 'Freedom to choose my hours…', function (v) { g.purpose = v; touch(g); }));
+    } else {
+      r.appendChild(g.result ? h('b', 'gpre', g.result) : empty('+ Write the result', K + 'F'));
+      p.appendChild(g.purpose ? h('div', 'gwhy gpre', g.purpose) : empty('+ Write why it matters', K + 'F'));
+    }
     two.appendChild(r); two.appendChild(p); f.appendChild(two);
-    f.appendChild(mapBox(g));
+    f.appendChild(mapBox(g, ed(K + 'F')));
     wrap.appendChild(f);
 
     /* G - roadmap */
-    var gR = card('Roadmap · the 5 years broken down');
+    var gR = ecard('Roadmap · the 5 years broken down', '', K + 'G');
     var rm = h('div', 'g5'), y0 = new Date().getFullYear(), i;
     if (!g.roadmap || typeof g.roadmap !== 'object') g.roadmap = {};
-    for (i = 0; i < 5; i++) (function (yr) {
-      var c = h('div', 'gin' + (i === 0 ? ' gnow' : '')); c.appendChild(h('b', '', String(yr)));
-      c.appendChild(area(g.roadmap[yr], i === 0 ? 'this year' : 'by ' + yr, function (v) { g.roadmap[yr] = v; touch(g); }));
+    for (i = 0; i < 5; i++) (function (yr, first) {
+      var c = h('div', 'gin' + (first ? ' gnow' : '')); c.appendChild(h('b', '', String(yr)));
+      if (ed(K + 'G')) c.appendChild(area(g.roadmap[yr], first ? 'this year' : 'by ' + yr, function (v) { g.roadmap[yr] = v; touch(g); }));
+      else { c.appendChild(h('div', 'gsm gpre', g.roadmap[yr] || '–')); if (first) c.appendChild(h('div', 'gsm gok', '← now')); }
       rm.appendChild(c);
-    })(y0 + i);
-    gR.appendChild(rm); wrap.appendChild(gR);
+    })(y0 + i, i === 0);
+    gR.appendChild(rm);
+    gR.appendChild(h('div', 'gsm gmt', 'This year has 4 sprints of 12 weeks each. You\'re in Sprint ' + S.no + ' ↓'));
+    wrap.appendChild(gR);
 
     /* H + I */
     var two2 = h('div', 'g2');
-    two2.appendChild(numberCard(g, S));
-    two2.appendChild(actionsCard(g, S));
+    two2.appendChild(numberCard(g, S, K + 'H'));
+    two2.appendChild(actionsCard(g, S, K + 'I'));
     wrap.appendChild(two2);
 
     /* J - scorecard */
     wrap.appendChild(scoreCard([g], S, 'Scorecard · 12 weeks, did I do my weekly actions?'));
 
     /* L - obstacles */
-    var L = card('Obstacles · if this, then that');
+    var L = ecard('Obstacles · if this, then that', '', K + 'L');
     if (!Array.isArray(g.obstacles)) g.obstacles = [];
-    g.obstacles.forEach(function (o, k) {
-      var row = h('div', 'gob');
-      row.appendChild(input(o.a, 'If…', function (v) { o.a = v; touch(g); }));
-      row.appendChild(h('span', 'garrow', '→'));
-      row.appendChild(input(o.b, 'then I…', function (v) { o.b = v; touch(g); }));
-      row.appendChild(btn('×', 'gx', function () { g.obstacles.splice(k, 1); touch(g); render(); }));
-      L.appendChild(row);
-    });
-    L.appendChild(btn('+ add an obstacle', 'gghost', function () { g.obstacles.push({ a: '', b: '' }); touch(g); render();
-      var all = document.querySelectorAll('#glRoot .gob input'); if (all.length) all[all.length - 2].focus(); }));
+    if (ed(K + 'L')) {
+      g.obstacles.forEach(function (o, k) {
+        var row = h('div', 'gob');
+        row.appendChild(input(o.a, 'If…', function (v) { o.a = v; touch(g); }));
+        row.appendChild(h('span', 'garrow', '→'));
+        row.appendChild(input(o.b, 'then I…', function (v) { o.b = v; touch(g); }));
+        row.appendChild(btn('×', 'gx', function () { g.obstacles.splice(k, 1); touch(g); render(); }));
+        L.appendChild(row);
+      });
+      L.appendChild(btn('+ add an obstacle', 'gghost', function () { g.obstacles.push({ a: '', b: '' }); touch(g); render();
+        var all = document.querySelectorAll('#glRoot .gob input'); if (all.length) all[all.length - 2].focus(); }));
+    } else {
+      g.obstacles.filter(function (o) { return o.a || o.b; }).forEach(function (o) {
+        var row = h('div', 'gline'); row.appendChild(h('span', '', o.a)); if (o.b) row.appendChild(h('span', 'gr', '→ ' + o.b)); L.appendChild(row);
+      });
+      if (!g.obstacles.some(function (o) { return o.a || o.b; })) L.appendChild(empty('+ What could get in the way, and what will you do?', K + 'L'));
+    }
     wrap.appendChild(L);
 
     /* M - notes */
-    var M = card('Notes · newest first');
+    var M = ecard('Journal · your notes about this goal, newest first', '', K + 'M');
     if (!Array.isArray(g.notes)) g.notes = [];
-    var nr = h('div', 'grow');
-    var ni = input('', 'Write a note about this goal…', function () {});
-    nr.appendChild(ni);
-    function addNote() { var t = ni.value.trim(); if (!t) return; g.notes.push({ d: today(), t: t }); touch(g); render(); }
-    ni.addEventListener('keydown', function (e) { if (e.key === 'Enter') addNote(); });
-    nr.appendChild(btn('Add', 'gsmall', addNote));
-    M.appendChild(nr);
-    g.notes.slice().reverse().forEach(function (n) {
-      var row = h('div', 'gline'); row.appendChild(h('span', 'gsm gw70', short(n.d))); row.appendChild(h('span', '', n.t)); M.appendChild(row);
+    if (ed(K + 'M')) {
+      var nr = h('div', 'grow');
+      var ni = input('', 'Write a note about this goal…', function () {});
+      nr.appendChild(ni);
+      var addNote = function () { var t = ni.value.trim(); if (!t) return; g.notes.push({ d: today(), t: t }); touch(g); render(); };
+      ni.addEventListener('keydown', function (e) { if (e.key === 'Enter') addNote(); });
+      nr.appendChild(btn('Add', 'gsmall', addNote));
+      M.appendChild(nr);
+    }
+    g.notes.slice().reverse().forEach(function (n, k) {
+      var row = h('div', 'gline'); row.appendChild(h('span', 'gsm gw70', short(n.d))); row.appendChild(h('span', '', n.t));
+      if (ed(K + 'M')) { var idx = g.notes.length - 1 - k; row.appendChild(btn('×', 'gx gr', function () { g.notes.splice(idx, 1); touch(g); render(); })); }
+      M.appendChild(row);
     });
+    if (!g.notes.length && !ed(K + 'M')) M.appendChild(empty('+ Add a note (the Sunday review adds one too)', K + 'M'));
     wrap.appendChild(M);
 
     /* finish / delete */
@@ -50251,33 +50378,35 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     wrap.appendChild(foot);
   }
 
-  function mapBox(g) {
+  function mapBox(g, editMode) {
     var box = h('div', 'gin gmt');
-    var hd = h('div', 'glab grow'); hd.appendChild(h('span', '', 'M · MASSIVE ACTION PLAN, from your tree'));
-    var bsel = h('select', 'gselect gr'); bsel.title = 'Which branch holds this goal\'s actions';
-    var o = h('option', '', g.branchId ? 'Change branch…' : 'Link a branch…'); o.value = ''; bsel.appendChild(o);
-    var on = h('option', '', '+ New branch named after this goal'); on.value = '__new'; bsel.appendChild(on);
-    if (window.walkTree) window.walkTree(function (n, depth) {
-      if (depth > 3 || !n || n.deleted || String(n.id).indexOf('__') === 0) return;
-      var op = h('option', '', new Array(depth + 1).join('   ') + (n.title || 'Untitled'));
-      op.value = n.id; if (n.id === g.branchId) op.selected = true; bsel.appendChild(op);
-    });
-    bsel.addEventListener('change', function () {
-      var v = bsel.value; if (!v) return;
-      if (v === '__new') {
-        var nn = { id: window.uid ? window.uid() : gid(), title: g.title || 'New goal', notes: '', kind: 'goal', done: false,
-          priority: 'normal', date: null, block: null, duration: null, repeat: null, tags: [], collapsed: false, children: [] };
-        D().tree.push(nn); v = nn.id;
-      }
-      g.branchId = v; touch(g); if (window.renderAll) window.renderAll(); render();
-    });
-    hd.appendChild(bsel); box.appendChild(hd);
-
+    var hd = h('div', 'grow gsm'); hd.appendChild(h('span', '', 'M · MASSIVE ACTION PLAN, from your tree'));
     var m = mapStats(g);
+    if (m && !editMode) { var lk = h('span', 'gr'); lk.appendChild(document.createTextNode('linked: ')); lk.appendChild(h('span', 'gtag', pathOf(g.branchId))); hd.appendChild(lk); }
+    if (!m || editMode) {
+      var bsel = h('select', 'gselect gr'); bsel.title = 'Which branch holds this goal\'s actions';
+      var o = h('option', '', g.branchId ? 'Change branch…' : 'Link a branch…'); o.value = ''; bsel.appendChild(o);
+      var on = h('option', '', '+ New branch named after this goal'); on.value = '__new'; bsel.appendChild(on);
+      if (window.walkTree) window.walkTree(function (n, depth) {
+        if (depth > 3 || !n || n.deleted || String(n.id).indexOf('__') === 0) return;
+        var op = h('option', '', new Array(depth + 1).join('   ') + (n.title || 'Untitled'));
+        op.value = n.id; if (n.id === g.branchId) op.selected = true; bsel.appendChild(op);
+      });
+      bsel.addEventListener('change', function () {
+        var v = bsel.value; if (!v) return;
+        if (v === '__new') {
+          var nn = { id: window.uid ? window.uid() : gid(), title: g.title || 'New goal', notes: '', kind: 'goal', done: false,
+            priority: 'normal', date: null, block: null, duration: null, repeat: null, tags: [], collapsed: false, children: [] };
+          D().tree.push(nn); v = nn.id;
+        }
+        g.branchId = v; touch(g); if (window.renderAll) window.renderAll(); render();
+      });
+      hd.appendChild(bsel);
+    }
+    box.appendChild(hd);
     if (!m) { box.appendChild(h('div', 'gsm', 'Pick the branch of your tree that holds this goal\'s tasks. Its tasks become this plan, one copy: tick here or in the tree, both change.')); return box; }
-    var lk = h('div', 'gsm'); lk.appendChild(document.createTextNode('linked: ')); lk.appendChild(h('span', 'gtag', pathOf(g.branchId))); box.appendChild(lk);
     box.appendChild(bar(m.total ? m.done * 100 / m.total : 0));
-    box.appendChild(h('div', 'gsm', m.done + ' of ' + m.total + ' done · ★ = high priority'));
+    box.appendChild(h('div', 'gsm', m.done + ' of ' + m.total + ' done · ★ = must-do'));
     m.kids.forEach(function (c) {
       var row = h('div', 'gline');
       var cb = h('input'); cb.type = 'checkbox'; cb.checked = isDone(c);
@@ -50299,45 +50428,42 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       window.Store.save(); if (window.renderAll) window.renderAll(); render();
       setTimeout(function () { var x = document.querySelector('#glRoot .gmapadd'); if (x) x.focus(); }, 20);
     }
-    ai.className = 'gmapadd';
+    ai.className = 'gmapadd gplain';
     ai.addEventListener('keydown', function (e) { if (e.key === 'Enter') addAct(); });
-    ar.appendChild(ai); ar.appendChild(btn('Add', 'gsmall', addAct));
+    ar.appendChild(ai);
     box.appendChild(ar);
     return box;
   }
 
-  function numberCard(g, S) {
-    var c = card('The number · the result you\'re chasing');
+  function numberCard(g, S, key) {
+    var c = ecard('The number · the result you\'re chasing', '', key);
     if (!g.number || typeof g.number !== 'object') g.number = { label: '', start: 0, target: 0, log: [] };
     var N = g.number; if (!Array.isArray(N.log)) N.log = [];
-    var cur = lastVal(g);
+    var p = pace(g, S);
     var top = h('div', 'grow');
-    top.appendChild(h('span', 'gbig', String(cur)));
-    top.appendChild(h('span', 'gsm', N.target ? 'of ' + N.target + (N.label ? ' ' + N.label : '') : 'set a target below'));
-    var pace = null;
-    if (N.target) {
-      var frac = Math.max(0, Math.min(1, (daysBetween(S.start, today()) + 1) / 84));
-      var need = (+N.start || 0) + ((+N.target) - (+N.start || 0)) * frac;
-      pace = cur >= need ? 'ahead of pace' : 'behind pace';
-      top.appendChild(h('span', 'gr ' + (cur >= need ? 'gok' : 'gwarn'), pace));
-    }
+    top.appendChild(h('span', 'gbig', String(lastVal(g))));
+    top.appendChild(h('span', 'gsm', N.target ? 'of ' + N.target + (N.label ? ' ' + N.label : '') : 'no target yet'));
+    if (p) top.appendChild(h('span', 'gr ' + p.textCls, p.word));
     c.appendChild(top);
     if (N.target) c.appendChild(paceChart(N, S));
-    var set = h('div', 'gnum');
-    function fld(lbl, el) { var w = h('label', 'gfld'); w.appendChild(h('span', 'gsm', lbl)); w.appendChild(el); set.appendChild(w); }
-    fld('What you count', input(N.label, 'new clients', function (v) { N.label = v; touch(g); }));
-    fld('Start', input(N.start, '0', function (v) { N.start = +v || 0; touch(g); }, 'number'));
-    fld('12-week target', input(N.target, '10', function (v, done) { N.target = +v || 0; touch(g); if (done) render(); }, 'number'));
-    c.appendChild(set);
-    var up = h('div', 'grow gmt');
-    var ui = input('', 'today\'s number', function () {}, 'number'); ui.className = 'gnumin';
-    function log() { if (ui.value === '') return; var t = today(), v = +ui.value;
-      N.log = N.log.filter(function (x) { return x.d !== t; }); N.log.push({ d: t, v: v });
-      N.log.sort(function (a, b) { return a.d < b.d ? -1 : 1; }); touch(g); render(); }
-    ui.addEventListener('keydown', function (e) { if (e.key === 'Enter') log(); });
-    up.appendChild(ui); up.appendChild(btn('Update', 'gsmall', log));
-    c.appendChild(up);
-    c.appendChild(h('div', 'gsm', 'You update it in the Sunday review. Habits are what you DO; the number is what you GET.'));
+    else if (!ed(key)) c.appendChild(empty('+ Set what you count and the 12-week target', key));
+    if (ed(key)) {
+      var set = h('div', 'gnum');
+      var fld = function (lbl, el) { var w = h('label', 'gfld'); w.appendChild(h('span', 'gsm', lbl)); w.appendChild(el); set.appendChild(w); };
+      fld('What you count', input(N.label, 'new clients', function (v) { N.label = v; touch(g); }));
+      fld('Start', input(N.start, '0', function (v) { N.start = +v || 0; touch(g); }, 'number'));
+      fld('12-week target', input(N.target, '10', function (v) { N.target = +v || 0; touch(g); }, 'number'));
+      c.appendChild(set);
+      var up = h('div', 'grow gmt');
+      var ui = input('', 'today\'s number', function () {}, 'number'); ui.className = 'gnumin';
+      var log = function () { if (ui.value === '') return; var t = today(), v = +ui.value;
+        N.log = N.log.filter(function (x) { return x.d !== t; }); N.log.push({ d: t, v: v });
+        N.log.sort(function (a, b) { return a.d < b.d ? -1 : 1; }); touch(g); render(); };
+      ui.addEventListener('keydown', function (e) { if (e.key === 'Enter') log(); });
+      up.appendChild(ui); up.appendChild(btn('Update', 'gsmall', log));
+      c.appendChild(up);
+    }
+    c.appendChild(h('div', 'gsm', 'You type the new number during the Sunday review.'));
     return c;
   }
   function paceChart(N, S) {
@@ -50348,58 +50474,71 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     if (hi === lo) hi = lo + 1;
     function X(d) { return 10 + Math.max(0, Math.min(1, daysBetween(S.start, d) / 83)) * (W - 20); }
     function Y(v) { return Hh - 10 - (v - lo) / (hi - lo) * (Hh - 20); }
+    function txt(x, y, t, c) { var e = document.createElementNS(ns, 'text'); e.setAttribute('x', x); e.setAttribute('y', y); e.setAttribute('fill', c); e.setAttribute('font-size', '12'); e.textContent = t; svg.appendChild(e); }
     var ln = document.createElementNS(ns, 'line');
     ln.setAttribute('x1', 10); ln.setAttribute('y1', Y(+N.start || 0)); ln.setAttribute('x2', W - 10); ln.setAttribute('y2', Y(+N.target));
     ln.setAttribute('stroke', '#6b7280'); ln.setAttribute('stroke-dasharray', '5 4'); svg.appendChild(ln);
-    var pts = N.log.filter(function (x) { return x.d >= S.start && x.d <= S.end; }).map(function (x) { return X(x.d) + ',' + Y(x.v); });
+    var lx = W * 0.6, ly = Y(+N.start || 0) + (Y(+N.target) - Y(+N.start || 0)) * ((lx - 10) / (W - 20));
+    txt(lx, ly + 20, 'needed pace', '#9aa0aa');
+    var pts = N.log.filter(function (x) { return x.d >= S.start && x.d <= S.end; });
     if (pts.length) {
-      pts.unshift('10,' + Y(+N.start || 0));
-      var pl = document.createElementNS(ns, 'polyline'); pl.setAttribute('points', pts.join(' '));
+      var ps = ['10,' + Y(+N.start || 0)].concat(pts.map(function (x) { return X(x.d) + ',' + Y(x.v); }));
+      var pl = document.createElementNS(ns, 'polyline'); pl.setAttribute('points', ps.join(' '));
       pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', '#4d8bff'); pl.setAttribute('stroke-width', '3'); svg.appendChild(pl);
+      var lp = pts[pts.length - 1], cc = document.createElementNS(ns, 'circle');
+      cc.setAttribute('cx', X(lp.d)); cc.setAttribute('cy', Y(lp.v)); cc.setAttribute('r', 5); cc.setAttribute('fill', '#4d8bff'); svg.appendChild(cc);
+      txt(X(lp.d) + 8, Y(lp.v) - 6, 'you', '#9cc0ff');
     }
     return svg;
   }
 
-  function actionsCard(g, S) {
-    var c = card('Weekly actions · what I\'ll do each week');
+  function actionsCard(g, S, key) {
+    var c = ecard('Weekly actions · what I\'ll do each week', '', key);
     if (!Array.isArray(g.actions)) g.actions = [];
     var ws = S.weekStart(Math.max(0, S.week));
     g.actions.forEach(function (a, k) {
       var row = h('div', 'gline');
       row.appendChild(h('span', trackRec(a) ? '' : 'gsm', actionName(a)));
       var n = countWeek(a, ws), p = per(a);
-      row.appendChild(h('span', 'gr ' + (n >= p ? 'gok' : ''), n + ' / '));
-      var pi = input(p, '', function (v) { a.per = Math.max(1, +v || 1); touch(g); }, 'number'); pi.className = 'gper'; pi.min = 1; pi.max = 50; pi.title = 'Times per week';
-      row.appendChild(pi); row.appendChild(h('span', 'gsm', '/ week'));
-      row.appendChild(btn('×', 'gx', function () { g.actions.splice(k, 1); touch(g); render(); }));
+      if (ed(key)) {
+        var pi = input(p, '', function (v) { a.per = Math.max(1, +v || 1); touch(g); }, 'number'); pi.className = 'gper gr'; pi.min = 1; pi.max = 50; pi.title = 'Times per week';
+        row.appendChild(pi); row.appendChild(h('span', 'gsm', '/ week'));
+        row.appendChild(btn('×', 'gx', function () { g.actions.splice(k, 1); touch(g); render(); }));
+      } else {
+        var rr = h('span', 'gr'); var bb = h('b', '', String(p)); rr.appendChild(bb); rr.appendChild(document.createTextNode(' / week'));
+        row.appendChild(rr);
+        row.appendChild(h('span', 'gsm ' + (n >= p ? 'gok' : ''), '· ' + n + ' done'));
+      }
       c.appendChild(row);
     });
-    /* add: an existing habit / routine, or a new habit */
-    var ad = h('div', 'grow gmt');
-    var sel = h('select', 'gselect');
-    var o = h('option', '', 'Link a habit or routine…'); o.value = ''; sel.appendChild(o);
-    [['habits', 'Habit'], ['routines', 'Routine']].forEach(function (pr) {
-      ((D()[pr[0]]) || []).forEach(function (r) {
-        if (!r || g.actions.some(function (a) { return a.ref === r.id; })) return;
-        var op = h('option', '', pr[1] + ': ' + (r.name || r.title || 'Untitled')); op.value = pr[0] + '|' + r.id; sel.appendChild(op);
+    if (!g.actions.length && !ed(key)) c.appendChild(empty('+ Add what you\'ll do every week', key));
+    if (ed(key)) {
+      var ad = h('div', 'grow gmt');
+      var sel = h('select', 'gselect');
+      var o = h('option', '', 'Link a habit or routine…'); o.value = ''; sel.appendChild(o);
+      [['habits', 'Habit'], ['routines', 'Routine']].forEach(function (pr) {
+        ((D()[pr[0]]) || []).forEach(function (r) {
+          if (!r || g.actions.some(function (a) { return a.ref === r.id; })) return;
+          var op = h('option', '', pr[1] + ': ' + (r.name || r.title || 'Untitled')); op.value = pr[0] + '|' + r.id; sel.appendChild(op);
+        });
       });
-    });
-    sel.addEventListener('change', function () { if (!sel.value) return; var p2 = sel.value.split('|');
-      g.actions.push({ src: p2[0], ref: p2[1] }); touch(g); render(); });
-    ad.appendChild(sel);
-    c.appendChild(ad);
-    var nw = h('div', 'grow');
-    var ni = input('', 'or type a new one, e.g. Call leads', function () {});
-    var np = input(3, '', function () {}, 'number'); np.className = 'gper'; np.title = 'Times per week';
-    function mk() { var t = ni.value.trim(); if (!t) return;
-      var d = D(); if (!Array.isArray(d.habits)) d.habits = []; if (!d.habitLog || typeof d.habitLog !== 'object') d.habitLog = {};
-      var id = window.uid ? window.uid() : gid();
-      d.habits.push({ id: id, name: t, color: g.color || '#1a73e8', freq: 'daily', targetPerWeek: Math.max(1, +np.value || 1) });
-      g.actions.push({ src: 'habits', ref: id, per: Math.max(1, +np.value || 1) }); touch(g); render(); }
-    ni.addEventListener('keydown', function (e) { if (e.key === 'Enter') mk(); });
-    nw.appendChild(ni); nw.appendChild(np); nw.appendChild(h('span', 'gsm', '/wk')); nw.appendChild(btn('Add', 'gsmall', mk));
-    c.appendChild(nw);
-    c.appendChild(h('div', 'gsm', 'Each one is a habit in your Habits tab. Tick it there and it counts here.'));
+      sel.addEventListener('change', function () { if (!sel.value) return; var p2 = sel.value.split('|');
+        g.actions.push({ src: p2[0], ref: p2[1] }); touch(g); render(); });
+      ad.appendChild(sel);
+      c.appendChild(ad);
+      var nw = h('div', 'grow');
+      var ni = input('', 'or type a new one, e.g. Call leads', function () {});
+      var np = input(3, '', function () {}, 'number'); np.className = 'gper'; np.title = 'Times per week';
+      var mk = function () { var t = ni.value.trim(); if (!t) return;
+        var d = D(); if (!Array.isArray(d.habits)) d.habits = []; if (!d.habitLog || typeof d.habitLog !== 'object') d.habitLog = {};
+        var hid = window.uid ? window.uid() : gid();
+        d.habits.push({ id: hid, name: t, color: g.color || '#1a73e8', freq: 'daily', targetPerWeek: Math.max(1, +np.value || 1) });
+        g.actions.push({ src: 'habits', ref: hid, per: Math.max(1, +np.value || 1) }); touch(g); render(); };
+      ni.addEventListener('keydown', function (e) { if (e.key === 'Enter') mk(); });
+      nw.appendChild(ni); nw.appendChild(np); nw.appendChild(h('span', 'gsm', '/wk')); nw.appendChild(btn('Add', 'gsmall', mk));
+      c.appendChild(nw);
+    }
+    c.appendChild(h('div', 'gsm gmt', 'These are what you control. Each one is a habit in your Habits tab: tick it there and it counts here.'));
     return c;
   }
 
@@ -50414,7 +50553,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       grid.appendChild(h('span', 'gcl', (gs.length > 1 ? (g.title || '') + ': ' : '') + actionName(a)));
       for (i = 0; i < 12; i++) {
         var cls = 'gc';
-        if (i < S.week || (i === S.week)) {
+        if (i <= S.week) {
           var n = countWeek(a, S.weekStart(i)), p = per(a);
           cls += n >= p ? ' f' : (n > 0 ? ' p' : (i < S.week ? ' x' : ' n'));
         }
@@ -50429,7 +50568,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       grid.appendChild(h('span', 'gsc ' + scoreCls(sc), sc == null ? '' : sc + '%'));
     }
     c.appendChild(grid);
-    c.appendChild(h('div', 'gsm', 'Green = all done · yellow = part · red = missed. 85% or more is a winning week.'));
+    c.appendChild(h('div', 'gsm', 'Green = all done · yellow = partly · red = missed. 85% or more is a winning week.'));
     return c;
   }
 
@@ -50587,7 +50726,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     var c = card('Re-rate your life areas', '1–10');
     H.areas.forEach(function (x) {
       var r = h('div', 'gline'); r.appendChild(h('span', '', x.name));
-      var sc = input(x.score, '', function (v) { x.score = Math.max(1, Math.min(10, +v || 1)); touch(H); }, 'number'); sc.className = 'gper';
+      var sc = input(x.score, '', function (v) { rate(x, v); touch(H); }, 'number'); sc.className = 'gper';
       r.appendChild(sc); c.appendChild(r);
     });
     wrap.appendChild(c);
@@ -50779,10 +50918,56 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       '#gTop3 .g3it{display:inline-flex;align-items:center;gap:5px;cursor:pointer}',
       '#gTop3 .g3it.done{text-decoration:line-through;color:#6b7280}',
       '#gTop3 .gbtn{background:#20232a;border:1px solid #2e323a;color:#e6e8ec;border-radius:7px;padding:2px 10px;font:inherit;cursor:pointer}',
+      '#glRoot .gedit{margin-left:auto;background:transparent;border:1px solid var(--gl);color:var(--gd);border-radius:7px;padding:2px 10px;font-size:12px;text-transform:none;letter-spacing:0;font-weight:500;cursor:pointer}',
+      '#glRoot .gedit:hover{color:var(--gt);border-color:#4a5060;background:transparent}',
+      '#glRoot .ghead .gedit{margin-left:auto}',
+      '#glRoot .gempty{color:#6b7280;font-size:14px;padding:6px 0;cursor:pointer}',
+      '#glRoot .gempty:hover{color:#9cc0ff}',
+      '#glRoot .gquote{font-size:20px;font-weight:700;line-height:1.35;margin:2px 0 6px}',
+      '#glRoot .gident{font-style:italic;color:#c9ccd2;font-size:15px}',
+      '#glRoot .gdotc{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}',
+      '#glRoot .g4{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}',
+      '#glRoot .gareat{display:flex;align-items:center;gap:6px;font-size:15px}',
+      '#glRoot .g4 .gbig{line-height:1.2}',
+      '#glRoot .gsprint{display:flex;align-items:flex-end;gap:24px;flex-wrap:wrap;margin-bottom:8px}',
+      '#glRoot .gsprintt{font-size:18px;font-weight:700}',
+      '#glRoot .gsprintr{margin-left:auto;text-align:right}',
+      '#glRoot .gpct{font-size:34px;font-weight:800;line-height:1.1}',
+      '#glRoot .gbar{position:relative;overflow:visible}',
+      '#glRoot .gbar i{border-radius:6px}',
+      '#glRoot .gbar.r i{background:#d96a6a}#glRoot .gbar.g i{background:#5fbf7f}',
+      '#glRoot .gbar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:#e6e8ec;text-decoration:none}',
+      '#glRoot .ggoal{margin-bottom:0}',
+      '#glRoot .gcard.ggoal{border-top:1px solid var(--gl)}',
+      '#glRoot .gcard.ggoal.gadd{border:1px dashed var(--gl)}',
+      '#glRoot .gsprintl{flex:1;min-width:240px}',
+      '#glRoot .gsprintl .ghd{margin-bottom:4px}',
+      '#glRoot .ggoalhd{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px}',
+      '#glRoot .ggoalhd .ggoaltitle{font-size:17px;margin:0}',
+      '#glRoot .ghead2{font-size:16px;font-weight:700;margin-bottom:2px}',
+      '#glRoot .gfoot{margin:8px 0 12px}',
+      '#glRoot .gpill{display:inline-block;border-radius:999px;padding:3px 14px;font-size:13px;white-space:nowrap;min-width:170px;text-align:center}',
+      '#glRoot .gpill.ok{background:#1f3326;color:#8fe0a8}#glRoot .gpill.warn{background:#3a3020;color:#f0c674}',
+      '#glRoot .gpill.grey{background:#262a32;color:#c9ccd2}#glRoot .gpill.bad{background:#3a2424;color:#f0a0a0}',
+      '#glRoot .gout{background:transparent;border:1px solid var(--ga);color:#9cc0ff;font-weight:600}',
+      '#glRoot .gout:hover{background:rgba(77,139,255,.12)}',
+      '#glRoot .gwide{min-width:120px}',
+      '#glRoot .grt{grid-template-columns:minmax(170px,auto) 1fr auto auto;gap:0 14px}',
+      '#glRoot .grt>div{padding:10px 0;border-top:1px solid #23262d;align-self:stretch;display:flex;align-items:center}',
+      '#glRoot .grt>div:nth-child(-n+4){border-top:0}',
+      '#glRoot .grtwhen{flex-direction:column;align-items:flex-start !important;justify-content:center}',
+      '#glRoot .grtwhen b{font-size:15px}',
+      '#glRoot .grtwhat{color:var(--gt);font-size:14.5px}',
+      '#glRoot .gstreak{border-top:1px solid #23262d;padding-top:10px;margin-top:4px}',
+      '#glRoot .gfldin{display:inline-flex;align-items:center;gap:6px}',
+      '#glRoot .gpagetitle{font-size:22px;font-weight:800}',
+      '#glRoot .gpre{white-space:pre-wrap}',
+      '#glRoot .gplain{background:transparent !important;border-style:dashed !important}',
       '@media (max-width:700px){',
       ' #glRoot .g2{grid-template-columns:1fr}',
       ' #glRoot .g5{grid-template-columns:1fr 1fr}',
       ' #glRoot .grt{grid-template-columns:1fr auto}',
+      ' #glRoot .gpill{min-width:0}',
       ' #glRoot .grtwhat{grid-column:1/-1;margin-top:-4px}',
       ' #glRoot .g12{grid-template-columns:90px repeat(12,1fr);font-size:10.5px}',
       ' #glRoot .gnum{grid-template-columns:1fr 1fr}',
