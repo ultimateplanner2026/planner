@@ -7622,7 +7622,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-05 16:08</span>
+    <span id="buildStamp">build 2026-12-06 22:23</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -49872,7 +49872,10 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   }
   function area(val, ph, fn) {
     var t = h('textarea'); t.value = val || ''; t.placeholder = ph || ''; t.rows = 2;
-    t.addEventListener('input', function () { fn(t.value); });
+    /* card 145: the box grows to show every line, so nothing hides below its edge */
+    function grow() { if (!t.isConnected) return; t.style.height = 'auto'; t.style.height = (t.scrollHeight + 4) + 'px'; }
+    t.addEventListener('input', function () { fn(t.value); grow(); });
+    setTimeout(grow, 0);
     return t;
   }
   function card(letterTitle, sub) {
@@ -49974,11 +49977,11 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       a.appendChild(h('div', 'glab', 'Where do I want to be in 5 years?'));
       a.appendChild(area(H.vision, 'By 2031 I…', function (v) { H.vision = v; touch(H); }));
       a.appendChild(h('div', 'glab', 'Who I\'m becoming'));
-      a.appendChild(input(H.identity, 'Someone who keeps the promises I make to myself', function (v) { H.identity = v; touch(H); }));
+      a.appendChild(area(H.identity, 'Someone who keeps the promises I make to myself', function (v) { H.identity = v; touch(H); }));
     } else {
-      if (H.vision) a.appendChild(h('div', 'gquote', '“' + H.vision + '”'));
+      if (H.vision) a.appendChild(h('div', 'gquote gpre', '“' + H.vision + '”'));
       else a.appendChild(empty('+ Write your 5-year vision', 'A'));
-      if (H.identity) a.appendChild(h('div', 'gident', 'Who I\'m becoming: ' + H.identity));
+      if (H.identity) a.appendChild(h('div', 'gident gpre', 'Who I\'m becoming: ' + H.identity));
     }
     wrap.appendChild(a);
 
