@@ -7622,7 +7622,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-06 22:23</span>
+    <span id="buildStamp">build 2026-12-08 12:51</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -50070,6 +50070,8 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
         r2.appendChild(h('span', 'gr ' + (n2 >= p2 ? 'gok' : ''), n2 + ' / ' + p2));
         gc.appendChild(r2);
       });
+      var gmin = goalMinutes(g);
+      if (gmin) { var cl = h('div', 'gline'); cl.appendChild(h('span', '', '📅 On the calendar this week')); cl.appendChild(h('span', 'gr', fmtMin(gmin))); gc.appendChild(cl); }
       gc.addEventListener('click', function () { go('goal:' + g.id); });
       gc.addEventListener('keydown', function (e) { if (e.key === 'Enter') go('goal:' + g.id); });
       grid.appendChild(gc);
@@ -50450,6 +50452,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
         row.appendChild(h('span', 'gsm ' + (n >= p ? 'gok' : ''), '· ' + n + ' done'));
       }
       c.appendChild(row);
+      if (!ed(key) && trackRec(a)) c.appendChild(planRow(g, a));
     });
     if (!g.actions.length && !ed(key)) c.appendChild(empty('+ Add what you\'ll do every week', key));
     if (ed(key)) {
@@ -50473,12 +50476,17 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
         var d = D(); if (!Array.isArray(d.habits)) d.habits = []; if (!d.habitLog || typeof d.habitLog !== 'object') d.habitLog = {};
         var hid = window.uid ? window.uid() : gid();
         d.habits.push({ id: hid, name: t, color: g.color || '#1a73e8', freq: 'daily', targetPerWeek: Math.max(1, +np.value || 1) });
-        g.actions.push({ src: 'habits', ref: hid, per: Math.max(1, +np.value || 1) }); touch(g); render(); };
+        var na = { src: 'habits', ref: hid, per: Math.max(1, +np.value || 1) }; g.actions.push(na);
+        scheduleAction(g, na, defaultDays(per(na)), '09:00');   /* card 147: every new weekly action lands on the calendar */
+        if (window.toast) window.toast('On your calendar: ' + planText(na) + '. Change it with 📅.');
+        touch(g); render(); };
       ni.addEventListener('keydown', function (e) { if (e.key === 'Enter') mk(); });
       nw.appendChild(ni); nw.appendChild(np); nw.appendChild(h('span', 'gsm', '/wk')); nw.appendChild(btn('Add', 'gsmall', mk));
       c.appendChild(nw);
     }
-    c.appendChild(h('div', 'gsm gmt', 'These are what you control. Each one is a habit in your Habits tab: tick it there and it counts here.'));
+    var gm = goalMinutes(g);
+    c.appendChild(h('div', 'gsm gmt', (gm ? '📅 ' + fmtMin(gm) + ' of this goal is on your calendar this week. ' : '') +
+      'Each action is a habit and a calendar block: tick it on the calendar, in Habits or in your top 3 and it counts here.'));
     return c;
   }
 
@@ -50534,18 +50542,18 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     var sg = card('💡 Suggested from your goals', 'tap + to put one in the first empty slot');
     var ws = S.weekStart(Math.max(0, S.week)), left = 7 - Math.max(0, Math.min(7, daysBetween(ws, td)));
     var anyS = false;
-    function sugg(text, gidv, note) {
+    function sugg(text, gidv, note, akey) {
       anyS = true;
       var row = h('div', 'gline'); row.appendChild(h('span', '', text)); if (note) row.appendChild(h('span', 'gsm', note));
       row.appendChild(btn('+ add', 'gsmall gr', function () {
         var slot = T.top.filter(function (x) { return !x.t; })[0];
         if (!slot) { if (window.toast) window.toast('Your top 3 is full. Clear one first.'); return; }
-        slot.t = text; slot.g = gidv; touch(T); render(); }));
+        slot.t = text; slot.g = gidv; if (akey) slot.a = akey; touch(T); render(); }));
       sg.appendChild(row);
     }
     gs.forEach(function (g) {
       (g.actions || []).forEach(function (a) { if (!trackRec(a)) return; var n = countWeek(a, ws), p = per(a);
-        if (n < p) sugg(actionName(a), g.id, ' · ' + n + ' of ' + p + ' this week, ' + left + ' day' + (left === 1 ? '' : 's') + ' left'); });
+        if (n < p) sugg(actionName(a), g.id, ' · ' + n + ' of ' + p + ' this week, ' + left + ' day' + (left === 1 ? '' : 's') + ' left', a.src + '|' + a.ref); });
       var m = mapStats(g); if (m) m.kids.filter(function (k) { return !isDone(k); }).slice(0, 2).forEach(function (k) { sugg(k.title || 'Untitled', g.id, ' · ' + (g.title || 'goal')); });
     });
     if (!anyS) sg.appendChild(h('div', 'gsm', gs.length ? 'Nothing pending. Nice.' : 'Set up a goal first and suggestions appear here.'));
@@ -50564,8 +50572,9 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     if (!items.length) c.appendChild(h('div', 'gsm', 'No top 3 was set this morning.'));
     items.forEach(function (it) {
       var row = h('div', 'gline');
+      if (it.a && !it.done && loggedOn(it.a, td)) it.done = true;   /* ticked on the calendar or in Habits */
       var cb = h('input'); cb.type = 'checkbox'; cb.checked = !!it.done;
-      cb.addEventListener('change', function () { it.done = cb.checked; touch(T); render(); });
+      cb.addEventListener('change', function () { it.done = cb.checked; touch(T); if (it.a) tickAction(it.a, td, it.done); render(); });
       row.appendChild(cb); row.appendChild(h('span', it.done ? 'gdone' : '', it.t));
       if (!it.done) row.appendChild(btn('→ tomorrow', 'gsmall gr', function () {
         var N = day(addDays(td, 1)); N.top = N.top.filter(function (x) { return x.t; });
@@ -50621,7 +50630,8 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
 
     var s4 = step(4, 'Plan next week', 'put each one on a day in your calendar');
     gs.forEach(function (g) { (g.actions || []).forEach(function (a) { if (!trackRec(a)) return;
-      var r = h('div', 'gline'); r.appendChild(h('span', '', actionName(a))); r.appendChild(h('span', 'gr gsm', per(a) + '× next week · ' + (g.title || ''))); s4.appendChild(r); }); });
+      var r = h('div', 'gline'); r.appendChild(h('span', '', actionName(a))); r.appendChild(h('span', 'gr gsm', per(a) + '× next week · ' + (g.title || ''))); s4.appendChild(r);
+      s4.appendChild(planRow(g, a)); }); });
     s4.appendChild(btn('Open the Week view', 'gsmall', function () { if (window.setTab) window.setTab('week'); }));
 
     var s5 = step(5, 'One note per goal', 'it goes into that goal\'s notes');
@@ -50677,6 +50687,180 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     wrap.appendChild(f);
   }
 
+  /* ================================================================ CALENDAR LINK (card 147)
+     Operator, 2026-12-07: "make a complete goal planner that's connected with the calendar,
+     connected to the weekly tasks that is shown in the whole plan."
+     MEASURED before this: a weekly action typed on a goal page became a habit record with NO
+     task behind it (no fromTask), so it never reached the calendar, and nothing on the calendar
+     knew which goal a block served. One link fixes both: every weekly action owns ONE repeating
+     task inside the goal's branch, joined by rec.fromTask - the same link the Habits tab, the
+     habit log and setInstanceDone already use, so a tick anywhere is a tick everywhere. */
+  var WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function defaultDays(p) {
+    return ({ 1: [1], 2: [1, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 4, 5], 6: [1, 2, 3, 4, 5, 6] })[p] || [0, 1, 2, 3, 4, 5, 6];
+  }
+  function actionTask(a) { var r = trackRec(a); return r && r.fromTask ? node(r.fromTask) : null; }
+  function ensureBranch(g) {
+    var b = node(g.branchId); if (b) return b;
+    var nn = { id: window.uid ? window.uid() : gid(), title: g.title || 'New goal', notes: '', kind: 'goal', done: false,
+      priority: 'normal', date: null, block: null, duration: null, repeat: null, tags: [], collapsed: false, children: [] };
+    D().tree.push(nn); g.branchId = nn.id; return nn;
+  }
+  /* put (or move) a weekly action on the calendar: days = [0..6], time = 'HH:MM' */
+  function scheduleAction(g, a, days, time) {
+    var r = trackRec(a); if (!r) return null;
+    var n = actionTask(a);
+    if (!n) {
+      var b = ensureBranch(g); if (!Array.isArray(b.children)) b.children = [];
+      n = { id: window.uid ? window.uid() : gid(), title: actionName(a), notes: '', kind: 'task', done: false, priority: 'normal',
+        date: today(), time: time, block: null, duration: 30, repeat: null, tags: [], collapsed: false, children: [] };
+      b.children.push(n); r.fromTask = n.id;
+    }
+    n.time = time; if (!n.date) n.date = today(); if (!n.duration) n.duration = 30;
+    n.repeat = { freq: 'weekly', interval: 1, everyN: 1, days: days.slice().sort(), until: null };
+    if (g.color) n.colour = g.color;
+    touch(g); if (window.renderAll) { try { window.renderAll(); } catch (e) {} }
+    return n;
+  }
+  function planText(a) {
+    var n = actionTask(a); if (!n || !n.repeat) return '';
+    var ds = (n.repeat.days && n.repeat.days.length ? n.repeat.days : [0, 1, 2, 3, 4, 5, 6]).map(function (d) { return WD[d]; });
+    return ds.join(' ') + (n.time ? ' · ' + hm24(n.time) : '');
+  }
+  /* the row that puts an action on the calendar: 7 day buttons, a time, Save */
+  var planOpen = {};
+  function planRow(g, a) {
+    var key = g.id + '|' + a.ref, n = actionTask(a), wrap = h('div', 'gplan');
+    if (!planOpen[key]) {
+      if (n) { wrap.appendChild(h('span', 'gsm gplant', '📅 ' + planText(a)));
+        wrap.appendChild(btn('Change', 'gsmall', function () { planOpen[key] = true; render(); })); }
+      else wrap.appendChild(btn('📅 Put on calendar', 'gsmall gout', function () { planOpen[key] = true; render(); }));
+      return wrap;
+    }
+    var days = (n && n.repeat && n.repeat.days && n.repeat.days.length) ? n.repeat.days.slice() : defaultDays(per(a));
+    var row = h('div', 'gdays');
+    [1, 2, 3, 4, 5, 6, 0].forEach(function (d) {
+      var b = btn(WD[d], 'gday' + (days.indexOf(d) >= 0 ? ' on' : ''), function () {
+        var i = days.indexOf(d); if (i >= 0) days.splice(i, 1); else days.push(d);
+        b.className = 'gbtn gday' + (days.indexOf(d) >= 0 ? ' on' : ''); });
+      row.appendChild(b);
+    });
+    wrap.appendChild(row);
+    var t = h('input'); t.type = 'time'; t.value = (n && n.time) || '09:00'; t.className = 'gtime2';
+    wrap.appendChild(t);
+    wrap.appendChild(btn('Save', 'gsmall gprimary', function () {
+      if (!days.length) { if (window.toast) window.toast('Pick at least one day.'); return; }
+      scheduleAction(g, a, days, t.value || '09:00'); planOpen[key] = false;
+      if (window.toast) window.toast('On your calendar: ' + planText(a)); render(); }));
+    wrap.appendChild(btn('Cancel', 'gsmall gghost', function () { planOpen[key] = false; render(); }));
+    return wrap;
+  }
+
+  /* which goal does a calendar block serve? its node sits in a goal's branch, or it is a weekly action's task */
+  function goalMap() {
+    var m = {};
+    active().forEach(function (g) {
+      (function walk(n) { if (!n || n.deleted) return; if (!m[n.id]) m[n.id] = g; (n.children || []).forEach(walk); })(node(g.branchId));
+      (g.actions || []).forEach(function (a) { var r = trackRec(a); if (r && r.fromTask && !m[r.fromTask]) m[r.fromTask] = g; });
+    });
+    return m;
+  }
+  function goalColor(g) { return g.color || areaColor(g.area) || '#4d8bff'; }
+  function decorate(scope) {
+    if (!D() || !goals().length) return;
+    var m = goalMap(), evs = (scope || document).querySelectorAll('.tgevent[data-node-id]'), i;
+    for (i = 0; i < evs.length; i++) {
+      var ev = evs[i], g = m[ev.dataset.nodeId], t = ev.querySelector('.tgevent-title'), old = ev.querySelector('.ggdot');
+      if (!g) { if (old) old.remove(); continue; }
+      if (old && old.dataset.g === g.id) continue;
+      if (old) old.remove();
+      var d = h('span', 'ggdot'); d.dataset.g = g.id; d.style.background = goalColor(g); d.title = 'Goal: ' + (g.title || 'Untitled');
+      (t || ev).insertBefore(d, (t || ev).firstChild);
+    }
+  }
+  function fmtMin(n) { var hh = Math.floor(n / 60), mm = n % 60; return hh ? hh + 'h' + (mm ? ' ' + mm + 'm' : '') : mm + 'm'; }
+  /* minutes of goal blocks per goal over the given days. A block the operator COMPLETED leaves the
+     calendar, but it is still goal time - so done ones are added back from the record, or the
+     number would drop the moment the work got done. */
+  function weekMinutes(isos) {
+    var m = goalMap(), mins = {}, seen = {};
+    isos.forEach(function (iso) {
+      (window.scheduledOn(iso) || []).forEach(function (e) {
+        if (!window.tgTimeOf || !window.tgTimeOf(e)) return;
+        var id = e.node ? e.node.id : e.id, g = m[id], k = id + '@' + iso; if (!g || seen[k]) return; seen[k] = 1;
+        mins[g.id] = (mins[g.id] || 0) + (window.tgDuration ? window.tgDuration(e) : 30);
+      });
+    });
+    Object.keys(m).forEach(function (id) {
+      var n = node(id), g = m[id]; if (!n || !n.time) return;
+      var dur = Math.max(15, n.duration || 30);
+      isos.forEach(function (iso) {
+        var k = id + '@' + iso; if (seen[k]) return;
+        var done = n.repeat && n.repeat.freq ? !!(n.repeatDone && n.repeatDone[iso] === true) : (!!n.done && n.date === iso);
+        if (done) { seen[k] = 1; mins[g.id] = (mins[g.id] || 0) + dur; }
+      });
+    });
+    return mins;
+  }
+  function weekIsos(ref) { var ws = window.weekStartOf(ref), out = [], i; for (i = 0; i < 7; i++) out.push(addDays(ws, i)); return out; }
+  /* the line under the Week view's top bar: hours per goal, and each weekly action's count */
+  function weekLine() {
+    var host = document.getElementById('weekGrid'); if (!host || !D()) return;
+    var old = document.getElementById('gWeekTime'); if (old) old.remove();
+    var gs = active(); if (!gs.length || !window.scheduledOn || !window.weekStartOf) return;
+    var isos = weekIsos(window.selectedDate || today()), mins = weekMinutes(isos), total = 0;
+    gs.forEach(function (g) { total += mins[g.id] || 0; });
+    var s = h('div'); s.id = 'gWeekTime';
+    s.appendChild(h('span', 'g3lab', 'Goal time this week'));
+    s.appendChild(h('b', 'gwt', fmtMin(total)));
+    gs.forEach(function (g) {
+      var it = h('span', 'gwg'); var dd = h('span', 'ggdot'); dd.style.background = goalColor(g); it.appendChild(dd);
+      it.appendChild(document.createTextNode((g.title || 'Untitled') + ' ' + fmtMin(mins[g.id] || 0)));
+      (g.actions || []).forEach(function (a) {
+        if (!trackRec(a)) return;
+        var log = logOf(a), n = 0; isos.forEach(function (x) { if (log[x]) n++; });
+        it.appendChild(h('span', 'gwa' + (n >= per(a) ? ' ok' : ''), actionName(a) + ' ' + n + ' of ' + per(a)));
+      });
+      s.appendChild(it);
+    });
+    var top = host.querySelector('.tgtop');
+    if (top && top.nextSibling) host.insertBefore(s, top.nextSibling); else host.appendChild(s);
+  }
+  /* minutes of goal blocks this week for one goal (the goal card and the goal page show it) */
+  function goalMinutes(g) {
+    if (!window.scheduledOn || !window.weekStartOf) return 0;
+    return weekMinutes(weekIsos(today()))[g.id] || 0;
+  }
+  /* a top-3 item that came from a weekly action ticks that action's day, through the same
+     path the calendar uses (setInstanceDone writes both the task and the habit log) */
+  function recOf(key) { var p = String(key || '').split('|'); return p.length === 2 ? { src: p[0], ref: p[1] } : null; }
+  function loggedOn(key, iso) { var a = recOf(key); return !!(a && logOf(a)[iso]); }
+  function tickAction(key, iso, done) {
+    var a = recOf(key), r = a && trackRec(a); if (!r) return;
+    var did = false;
+    if (r.fromTask && window.scheduledOn && window.setInstanceDone) {
+      var e = (window.scheduledOn(iso) || []).filter(function (x) { return (x.node ? x.node.id : x.id) === r.fromTask; })[0];
+      if (e && !!e.done !== !!done) { try { window.setInstanceDone(e, done); did = true; } catch (err) {} }
+      else if (e) did = true;
+    }
+    if (!did) { var k = a.src === 'routines' ? 'routineLog' : 'habitLog', d = D();
+      if (!d[k] || typeof d[k] !== 'object') d[k] = {}; if (!d[k][r.id]) d[k][r.id] = {};
+      if (done) d[k][r.id][iso] = true; else delete d[k][r.id][iso]; }
+    window.Store.save(); if (window.renderAll) { try { window.renderAll(); } catch (e2) {} }
+  }
+  function hookCal() {
+    var bw = window.renderWeek;
+    if (typeof bw === 'function' && !bw.__goals) {
+      var w = function () { var r = bw.apply(this, arguments); try { weekLine(); decorate(document.getElementById('weekGrid')); } catch (e) {} return r; };
+      w.__goals = true; window.renderWeek = w;
+    }
+    var bf = window.tgFillColumn;
+    if (typeof bf === 'function' && !bf.__goals) {
+      var f = function (col) { var r = bf.apply(this, arguments); try { decorate(col); } catch (e) {} return r; };
+      f.__goals = true; window.tgFillColumn = f;
+    }
+  }
+
   /* ================================================================ TOP 3 ON THE DAY VIEW */
   function dayStrip() {
     var dv = document.getElementById('dayView');
@@ -50688,9 +50872,11 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     var s = h('div'); s.id = 'gTop3';
     s.appendChild(h('span', 'g3lab', 'Top 3'));
     items.forEach(function (it) {
+      if (it.a && !it.done && loggedOn(it.a, sel)) it.done = true;
       var l = h('label', 'g3it' + (it.done ? ' done' : ''));
       var cb = h('input'); cb.type = 'checkbox'; cb.checked = !!it.done;
-      cb.addEventListener('change', function () { it.done = cb.checked; touch(T); l.className = 'g3it' + (it.done ? ' done' : ''); });
+      cb.addEventListener('change', function () { it.done = cb.checked; touch(T); l.className = 'g3it' + (it.done ? ' done' : '');
+        if (it.a) tickAction(it.a, sel, it.done); });
       l.appendChild(cb); l.appendChild(document.createTextNode(' ' + it.t)); s.appendChild(l);
     });
     if (!items.length) s.appendChild(btn('Pick today\'s top 3', 'gsmall', function () { view = 'morning'; if (window.setTab) window.setTab('goals'); }));
@@ -50907,6 +51093,19 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       '#glRoot .gpagetitle{font-size:22px;font-weight:800}',
       '#glRoot .gpre{white-space:pre-wrap}',
       '#glRoot .gplain{background:transparent !important;border-style:dashed !important}',
+      '#glRoot .gplan{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:0 0 8px 0}',
+      '#glRoot .gplant{color:#9cc0ff}',
+      '#glRoot .gdays{display:inline-flex;gap:3px;flex-wrap:wrap}',
+      '#glRoot .gday{padding:3px 7px;font-size:12.5px;min-width:40px}',
+      '#glRoot .gday.on{background:var(--ga);border-color:var(--ga);color:#fff}',
+      '#glRoot .gtime2{width:118px}',
+      '.ggdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle;flex:none;box-shadow:0 0 0 1.5px rgba(0,0,0,.35)}',
+      '#gWeekTime{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid #2e323a;background:#1a2233;font-size:13px;color:#e6e8ec}',
+      '#gWeekTime .g3lab{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#9cc0ff;font-weight:700}',
+      '#gWeekTime .gwt{font-size:14px}',
+      '#gWeekTime .gwg{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}',
+      '#gWeekTime .gwa{color:#9aa1ab;font-size:12.5px}',
+      '#gWeekTime .gwa.ok{color:#8fe0a8}',
       '@media (max-width:700px){',
       ' #glRoot .g2{grid-template-columns:1fr}',
       ' #glRoot .g5{grid-template-columns:1fr 1fr}',
@@ -50923,14 +51122,14 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   /* ================================================================ BOOT */
   function boot() {
     style();
-    hookTab(); hookDay(); wireButton();
+    hookTab(); hookDay(); hookCal(); wireButton();
     if (window.Store && window.Store.onChange) window.Store.onChange(function () {
       if (!panelOn() || !root) return;
       if (root.contains(document.activeElement) && document.activeElement !== root) return;   /* never redraw under their typing */
       render();
     });
-    setInterval(function () { hookTab(); hookDay(); wireButton(); try { scan(); } catch (e) {} }, 30000);
-    setTimeout(function () { hookTab(); hookDay(); try { dayStrip(); scan(); } catch (e) {} }, 2500);
+    setInterval(function () { hookTab(); hookDay(); hookCal(); wireButton(); try { scan(); } catch (e) {} }, 30000);
+    setTimeout(function () { hookTab(); hookDay(); hookCal(); try { dayStrip(); weekLine(); decorate(); scan(); } catch (e) {} }, 2500);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 0); });
   else setTimeout(boot, 0);
