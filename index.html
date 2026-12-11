@@ -5745,6 +5745,22 @@ body[data-bb="settings"] .tree-toolbar { visibility: hidden; }
   border: 1px solid var(--line, #333844); border-radius: 5px;
 }
 .note-tool:hover { color: var(--t-1, #e8eaed); }
+/* card 149 - search inside a note: same grey family as B / I / U */
+.note-find-btn { display: inline-flex; align-items: center; justify-content: center; }
+.note-find-btn svg { width: 14px; height: 14px; display: block; }
+.note-find-btn.on { color: var(--t-1, #e8eaed); border-color: #6b7280; }
+.note-find { display: inline-flex; align-items: center; gap: 4px; flex: 1 1 200px; min-width: 0; }
+.note-find[hidden] { display: none !important; }
+.note-find-box { flex: 1 1 auto; min-width: 0; max-width: 220px; box-sizing: border-box; height: 26px;
+  padding: 2px 8px; font-size: 12px; background: var(--s-elevated, #2f343e); color: var(--t-1, #e8eaed);
+  border: 1px solid var(--line, #333844); border-radius: 5px; outline: none; }
+.note-find-box:focus { border-color: #6b7280; }
+.note-find-cnt { font-size: 12px; color: var(--t-2, #9aa0a8); white-space: nowrap; }
+.note-find-nav { background: none; border: 0; padding: 2px 4px; cursor: pointer; font-size: 12px;
+  color: var(--t-2, #9aa0a8); line-height: 1; }
+.note-find-nav:hover { color: var(--t-1, #e8eaed); }
+::highlight(noteFind) { background-color: rgba(245, 192, 74, .35); }
+::highlight(noteFindCur) { background-color: #f5c04a; color: #111; }
 .note-full, .note-lines, .note-bar { display: none !important; }
 
 /* picking the dates for "On specific dates" */
@@ -7622,7 +7638,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-08 12:51</span>
+    <span id="buildStamp">build 2026-12-10 20:47</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -28436,6 +28452,106 @@ if (r.freq === 'yearly') {
     tool('A-', 'Smaller - ten steps', function () { window.plannerStepFontSize(area, -1); });
     tool('A+', 'Bigger - ten steps', function () { window.plannerStepFontSize(area, 1); });
     tool('clear', 'Remove styling from the selection', function () { document.execCommand('removeFormat', false, null); });
+
+    /* 2026-12-10 card 149 - search inside this note. Operator: "can you create a search button
+       there for notes inside the edit task section" / "make the search icon look similar to the
+       other items there". Matches are painted with the CSS Highlight API, so NOTHING is written
+       into the note: notesHtml stays exactly what the user typed. */
+    (function () {
+      var hl = !!(window.CSS && CSS.highlights && window.Highlight);
+      var fb = document.createElement('button');
+      fb.type = 'button'; fb.className = 'note-tool note-find-btn'; fb.title = 'Search this note (⌘F)';
+      fb.setAttribute('aria-label', 'Search this note');
+      fb.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg>';
+      var wrap = document.createElement('span'); wrap.className = 'note-find'; wrap.hidden = true;
+      var inp = document.createElement('input');
+      inp.type = 'text'; inp.className = 'note-find-box'; inp.placeholder = 'Search note';
+      inp.setAttribute('autocomplete', 'off'); inp.setAttribute('spellcheck', 'false');
+      var cnt = document.createElement('span'); cnt.className = 'note-find-cnt';
+      function mini(label, title, fn) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'note-find-nav'; b.title = title; b.textContent = label;
+        b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); fn(); });
+        return b;
+      }
+      var hits = [], cur = -1;
+      function paint() {
+        if (!hl) return;
+        if (hits.length) {
+          var all = new Highlight();
+          for (var i = 0; i < hits.length; i++) all.add(hits[i]);
+          CSS.highlights.set('noteFind', all);
+        } else CSS.highlights.delete('noteFind');
+        if (cur >= 0 && hits[cur]) CSS.highlights.set('noteFindCur', new Highlight(hits[cur]));
+        else CSS.highlights.delete('noteFindCur');
+      }
+      function clearPaint() { if (hl) { CSS.highlights.delete('noteFind'); CSS.highlights.delete('noteFindCur'); } }
+      function show() {
+        cnt.textContent = !inp.value ? '' : (hits.length ? (cur + 1) + ' of ' + hits.length : 'No matches');
+        paint();
+        if (cur < 0 || !hits[cur]) return;
+        var r = hits[cur].getBoundingClientRect(), a = area.getBoundingClientRect();
+        if (r.top < a.top + 8 || r.bottom > a.bottom - 8) area.scrollTop += r.top - a.top - a.height / 2;
+      }
+      function find(keep) {
+        var q = inp.value.toLowerCase(); hits = [];
+        if (q) {
+          var w = document.createTreeWalker(area, NodeFilter.SHOW_TEXT, null), t;
+          while ((t = w.nextNode())) {
+            var s = t.data.toLowerCase(), k = s.indexOf(q);
+            while (k !== -1) {
+              var r = document.createRange(); r.setStart(t, k); r.setEnd(t, k + q.length); hits.push(r);
+              k = s.indexOf(q, k + q.length);
+            }
+          }
+        }
+        cur = hits.length ? (keep && cur >= 0 ? Math.min(cur, hits.length - 1) : 0) : -1;
+        show();
+      }
+      function step(d) { if (!hits.length) return; cur = (cur + d + hits.length) % hits.length; show(); }
+      function open(seed) {
+        wrap.hidden = false; fb.classList.add('on');
+        if (seed) inp.value = seed;
+        inp.focus(); inp.select(); find(false);
+      }
+      function close() {
+        wrap.hidden = true; fb.classList.remove('on'); hits = []; cur = -1; clearPaint(); cnt.textContent = '';
+      }
+      inp.__noteFindClose = function () { close(); area.focus(); };
+      /* Esc: another key handler on the page (document, capture) swallows Escape before it reaches
+         this box - measured 2026-12-10. So one window-level listener, which runs first, closes
+         the search when the cursor is in a search box, and only then. */
+      if (!window.__noteFindEsc) {
+        window.__noteFindEsc = true;
+        window.addEventListener('keydown', function (e) {
+          var t = e.target;
+          if (e.key === 'Escape' && t && t.__noteFindClose) {
+            e.preventDefault(); e.stopPropagation(); t.__noteFindClose();
+          }
+        }, true);
+      }
+      fb.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      fb.addEventListener('click', function (e) { e.preventDefault(); if (wrap.hidden) open(''); else close(); });
+      inp.addEventListener('input', function () { find(false); });
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); step(e.shiftKey ? -1 : 1); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); area.focus(); }
+      });
+      area.addEventListener('input', function () { if (!wrap.hidden) find(true); });
+      area.addEventListener('keydown', function (e) {
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) {
+          e.preventDefault(); e.stopPropagation();
+          var sel = window.getSelection ? String(window.getSelection()) : '';
+          open(sel && sel.length < 80 && sel.indexOf('\n') === -1 ? sel : '');
+        }
+      });
+      wrap.appendChild(inp); wrap.appendChild(cnt);
+      wrap.appendChild(mini('▲', 'Previous match (Shift+Enter)', function () { step(-1); }));
+      wrap.appendChild(mini('▼', 'Next match (Enter)', function () { step(1); }));
+      wrap.appendChild(mini('✕', 'Close search (Esc)', function () { close(); }));
+      bar.appendChild(fb); bar.appendChild(wrap);
+    })();
 
     box.appendChild(area);
     box.appendChild(bar);
