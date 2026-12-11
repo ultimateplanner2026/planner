@@ -7710,7 +7710,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-10 20:47 TEST</span>
+    <span id="buildStamp">build 2026-12-10 21:30 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -28529,101 +28529,7 @@ if (r.freq === 'yearly') {
        there for notes inside the edit task section" / "make the search icon look similar to the
        other items there". Matches are painted with the CSS Highlight API, so NOTHING is written
        into the note: notesHtml stays exactly what the user typed. */
-    (function () {
-      var hl = !!(window.CSS && CSS.highlights && window.Highlight);
-      var fb = document.createElement('button');
-      fb.type = 'button'; fb.className = 'note-tool note-find-btn'; fb.title = 'Search this note (⌘F)';
-      fb.setAttribute('aria-label', 'Search this note');
-      fb.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg>';
-      var wrap = document.createElement('span'); wrap.className = 'note-find'; wrap.hidden = true;
-      var inp = document.createElement('input');
-      inp.type = 'text'; inp.className = 'note-find-box'; inp.placeholder = 'Search note';
-      inp.setAttribute('autocomplete', 'off'); inp.setAttribute('spellcheck', 'false');
-      var cnt = document.createElement('span'); cnt.className = 'note-find-cnt';
-      function mini(label, title, fn) {
-        var b = document.createElement('button');
-        b.type = 'button'; b.className = 'note-find-nav'; b.title = title; b.textContent = label;
-        b.addEventListener('mousedown', function (e) { e.preventDefault(); });
-        b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); fn(); });
-        return b;
-      }
-      var hits = [], cur = -1;
-      function paint() {
-        if (!hl) return;
-        if (hits.length) {
-          var all = new Highlight();
-          for (var i = 0; i < hits.length; i++) all.add(hits[i]);
-          CSS.highlights.set('noteFind', all);
-        } else CSS.highlights.delete('noteFind');
-        if (cur >= 0 && hits[cur]) CSS.highlights.set('noteFindCur', new Highlight(hits[cur]));
-        else CSS.highlights.delete('noteFindCur');
-      }
-      function clearPaint() { if (hl) { CSS.highlights.delete('noteFind'); CSS.highlights.delete('noteFindCur'); } }
-      function show() {
-        cnt.textContent = !inp.value ? '' : (hits.length ? (cur + 1) + ' of ' + hits.length : 'No matches');
-        paint();
-        if (cur < 0 || !hits[cur]) return;
-        var r = hits[cur].getBoundingClientRect(), a = area.getBoundingClientRect();
-        if (r.top < a.top + 8 || r.bottom > a.bottom - 8) area.scrollTop += r.top - a.top - a.height / 2;
-      }
-      function find(keep) {
-        var q = inp.value.toLowerCase(); hits = [];
-        if (q) {
-          var w = document.createTreeWalker(area, NodeFilter.SHOW_TEXT, null), t;
-          while ((t = w.nextNode())) {
-            var s = t.data.toLowerCase(), k = s.indexOf(q);
-            while (k !== -1) {
-              var r = document.createRange(); r.setStart(t, k); r.setEnd(t, k + q.length); hits.push(r);
-              k = s.indexOf(q, k + q.length);
-            }
-          }
-        }
-        cur = hits.length ? (keep && cur >= 0 ? Math.min(cur, hits.length - 1) : 0) : -1;
-        show();
-      }
-      function step(d) { if (!hits.length) return; cur = (cur + d + hits.length) % hits.length; show(); }
-      function open(seed) {
-        wrap.hidden = false; fb.classList.add('on');
-        if (seed) inp.value = seed;
-        inp.focus(); inp.select(); find(false);
-      }
-      function close() {
-        wrap.hidden = true; fb.classList.remove('on'); hits = []; cur = -1; clearPaint(); cnt.textContent = '';
-      }
-      inp.__noteFindClose = function () { close(); area.focus(); };
-      /* Esc: another key handler on the page (document, capture) swallows Escape before it reaches
-         this box - measured 2026-12-10. So one window-level listener, which runs first, closes
-         the search when the cursor is in a search box, and only then. */
-      if (!window.__noteFindEsc) {
-        window.__noteFindEsc = true;
-        window.addEventListener('keydown', function (e) {
-          var t = e.target;
-          if (e.key === 'Escape' && t && t.__noteFindClose) {
-            e.preventDefault(); e.stopPropagation(); t.__noteFindClose();
-          }
-        }, true);
-      }
-      fb.addEventListener('mousedown', function (e) { e.preventDefault(); });
-      fb.addEventListener('click', function (e) { e.preventDefault(); if (wrap.hidden) open(''); else close(); });
-      inp.addEventListener('input', function () { find(false); });
-      inp.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); step(e.shiftKey ? -1 : 1); }
-        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); area.focus(); }
-      });
-      area.addEventListener('input', function () { if (!wrap.hidden) find(true); });
-      area.addEventListener('keydown', function (e) {
-        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) {
-          e.preventDefault(); e.stopPropagation();
-          var sel = window.getSelection ? String(window.getSelection()) : '';
-          open(sel && sel.length < 80 && sel.indexOf('\n') === -1 ? sel : '');
-        }
-      });
-      wrap.appendChild(inp); wrap.appendChild(cnt);
-      wrap.appendChild(mini('▲', 'Previous match (Shift+Enter)', function () { step(-1); }));
-      wrap.appendChild(mini('▼', 'Next match (Enter)', function () { step(1); }));
-      wrap.appendChild(mini('✕', 'Close search (Esc)', function () { close(); }));
-      bar.appendChild(fb); bar.appendChild(wrap);
-    })();
+    if (window.plannerAttachNoteFind) window.plannerAttachNoteFind(bar, area);
 
     box.appendChild(area);
     box.appendChild(bar);
@@ -43709,6 +43615,9 @@ function buildCompactTime(initHHMM, onPick, onCancel) {
   padding:9px 11px;font:14px/1.55 inherit;font-family:inherit;resize:vertical;outline:none;
   min-height:0}
 #snRoot textarea{min-height:64px}
+#snRoot .note-card .bd input[type=text].note-find-box{width:auto;min-height:0;height:26px;padding:2px 8px;margin:0;font-weight:400;font-size:12px;line-height:1.2;font-family:inherit;border-radius:5px;background:var(--s-elevated,#2f343e);border:1px solid var(--line,#333844);resize:none}
+#snRoot .note-card .bd input[type=text].note-find-box:focus{border-color:#6b7280}
+#snRoot .jn-bar{margin-bottom:10px}
 #snRoot textarea:focus,#snRoot input:focus{border-color:rgba(77,139,255,.55)}
 #snRoot textarea::placeholder,#snRoot input::placeholder{color:#4e555f}
 #snRoot .lead{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
@@ -44529,7 +44438,22 @@ function buildCompactTime(initHHMM, onPick, onCancel) {
             }
           });
         });
-        bd.appendChild(ti2); bd.appendChild(body); bd.appendChild(del);
+        /* card 150 - the same button row as the task window (B I U A- A+ and search) */
+        var nbar = document.createElement('div'); nbar.className = 'note-bar2 jn-bar';
+        var ntool = function (label, title, fn) {
+          var b = document.createElement('button');
+          b.type = 'button'; b.className = 'note-tool'; b.title = title; b.textContent = label;
+          b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+          b.addEventListener('click', function (e) { e.preventDefault(); fn(); touch(); });
+          nbar.appendChild(b);
+        };
+        ntool('B', 'Bold', function () { document.execCommand('bold', false, null); });
+        ntool('I', 'Italic', function () { document.execCommand('italic', false, null); });
+        ntool('U', 'Underline', function () { document.execCommand('underline', false, null); });
+        ntool('A-', 'Smaller - ten steps', function () { if (window.plannerStepFontSize) window.plannerStepFontSize(body, -1); });
+        ntool('A+', 'Bigger - ten steps', function () { if (window.plannerStepFontSize) window.plannerStepFontSize(body, 1); });
+        if (window.plannerAttachNoteFind) window.plannerAttachNoteFind(nbar, body);
+        bd.appendChild(ti2); bd.appendChild(body); bd.appendChild(nbar); bd.appendChild(del);
         card.appendChild(hd); card.appendChild(bd);
         wrap.appendChild(card);
       })(list[i]);
@@ -51322,6 +51246,105 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(boot, 0); });
   else setTimeout(boot, 0);
 })();
+</script>
+<script>
+/* card 149 + 150 - search inside a note, shared by the task window and Journal > Notes.
+   bar = the row of note buttons, area = the note's contenteditable box. */
+window.plannerAttachNoteFind = function (bar, area) {
+      var hl = !!(window.CSS && CSS.highlights && window.Highlight);
+      var fb = document.createElement('button');
+      fb.type = 'button'; fb.className = 'note-tool note-find-btn'; fb.title = 'Search this note (⌘F)';
+      fb.setAttribute('aria-label', 'Search this note');
+      fb.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="M10.4 10.4L14 14"/></svg>';
+      var wrap = document.createElement('span'); wrap.className = 'note-find'; wrap.hidden = true;
+      var inp = document.createElement('input');
+      inp.type = 'text'; inp.className = 'note-find-box'; inp.placeholder = 'Search note';
+      inp.setAttribute('autocomplete', 'off'); inp.setAttribute('spellcheck', 'false');
+      var cnt = document.createElement('span'); cnt.className = 'note-find-cnt';
+      function mini(label, title, fn) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'note-find-nav'; b.title = title; b.textContent = label;
+        b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); fn(); });
+        return b;
+      }
+      var hits = [], cur = -1;
+      function paint() {
+        if (!hl) return;
+        if (hits.length) {
+          var all = new Highlight();
+          for (var i = 0; i < hits.length; i++) all.add(hits[i]);
+          CSS.highlights.set('noteFind', all);
+        } else CSS.highlights.delete('noteFind');
+        if (cur >= 0 && hits[cur]) CSS.highlights.set('noteFindCur', new Highlight(hits[cur]));
+        else CSS.highlights.delete('noteFindCur');
+      }
+      function clearPaint() { if (hl) { CSS.highlights.delete('noteFind'); CSS.highlights.delete('noteFindCur'); } }
+      function show() {
+        cnt.textContent = !inp.value ? '' : (hits.length ? (cur + 1) + ' of ' + hits.length : 'No matches');
+        paint();
+        if (cur < 0 || !hits[cur]) return;
+        var r = hits[cur].getBoundingClientRect(), a = area.getBoundingClientRect();
+        if (r.top < a.top + 8 || r.bottom > a.bottom - 8) area.scrollTop += r.top - a.top - a.height / 2;
+      }
+      function find(keep) {
+        var q = inp.value.toLowerCase(); hits = [];
+        if (q) {
+          var w = document.createTreeWalker(area, NodeFilter.SHOW_TEXT, null), t;
+          while ((t = w.nextNode())) {
+            var s = t.data.toLowerCase(), k = s.indexOf(q);
+            while (k !== -1) {
+              var r = document.createRange(); r.setStart(t, k); r.setEnd(t, k + q.length); hits.push(r);
+              k = s.indexOf(q, k + q.length);
+            }
+          }
+        }
+        cur = hits.length ? (keep && cur >= 0 ? Math.min(cur, hits.length - 1) : 0) : -1;
+        show();
+      }
+      function step(d) { if (!hits.length) return; cur = (cur + d + hits.length) % hits.length; show(); }
+      function open(seed) {
+        wrap.hidden = false; fb.classList.add('on');
+        if (seed) inp.value = seed;
+        inp.focus(); inp.select(); find(false);
+      }
+      function close() {
+        wrap.hidden = true; fb.classList.remove('on'); hits = []; cur = -1; clearPaint(); cnt.textContent = '';
+      }
+      inp.__noteFindClose = function () { close(); area.focus(); };
+      /* Esc: another key handler on the page (document, capture) swallows Escape before it reaches
+         this box - measured 2026-12-10. So one window-level listener, which runs first, closes
+         the search when the cursor is in a search box, and only then. */
+      if (!window.__noteFindEsc) {
+        window.__noteFindEsc = true;
+        window.addEventListener('keydown', function (e) {
+          var t = e.target;
+          if (e.key === 'Escape' && t && t.__noteFindClose) {
+            e.preventDefault(); e.stopPropagation(); t.__noteFindClose();
+          }
+        }, true);
+      }
+      fb.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      fb.addEventListener('click', function (e) { e.preventDefault(); if (wrap.hidden) open(''); else close(); });
+      inp.addEventListener('input', function () { find(false); });
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); step(e.shiftKey ? -1 : 1); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); area.focus(); }
+      });
+      area.addEventListener('input', function () { if (!wrap.hidden) find(true); });
+      area.addEventListener('keydown', function (e) {
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) {
+          e.preventDefault(); e.stopPropagation();
+          var sel = window.getSelection ? String(window.getSelection()) : '';
+          open(sel && sel.length < 80 && sel.indexOf('\n') === -1 ? sel : '');
+        }
+      });
+      wrap.appendChild(inp); wrap.appendChild(cnt);
+      wrap.appendChild(mini('▲', 'Previous match (Shift+Enter)', function () { step(-1); }));
+      wrap.appendChild(mini('▼', 'Next match (Enter)', function () { step(1); }));
+      wrap.appendChild(mini('✕', 'Close search (Esc)', function () { close(); }));
+      bar.appendChild(fb); bar.appendChild(wrap);
+};
 </script>
 </body>
 </html>
