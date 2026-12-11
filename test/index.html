@@ -7710,7 +7710,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-11 00:09 TEST</span>
+    <span id="buildStamp">build 2026-12-11 00:39 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -41206,6 +41206,9 @@ body[data-fb="on"] .fb-band { display: block; }
          not adjust. Auto-placed sessions now keep a break either side, so there is always
          somewhere to drag. You can still butt two together by hand if you want to. */
       FB_BUFFER = 30;
+  /* CARD 152 - a new session gets only TODAY's weekday (the real today, local clock -
+     operator chose AJ). FB_NEWDAYS stays for reference but is no longer used for new ones. */
+  function fbNewDays() { return [new Date().getDay()]; }
   function daysOf(bl) {
     if (bl.date) return [dowOf(bl.date)];
     if (!bl.days || !bl.days.length) return [0, 1, 2, 3, 4, 5, 6];
@@ -41217,7 +41220,7 @@ body[data-fb="on"] .fb-band { display: block; }
     return false;
   }
   function nextFreeSlot(list) {
-    var probe = { days: FB_NEWDAYS, date: null }, busy = [], i, last;
+    var probe = { days: fbNewDays(), date: null }, busy = [], i, last;
     for (i = 0; i < list.length; i++)
       if (shareADay(probe, list[i]))
         busy.push({ a: toMin(list[i].from), b: toMin(list[i].to) });
@@ -41284,7 +41287,7 @@ body[data-fb="on"] .fb-band { display: block; }
       var list = store(); if (!list) return;
       var slot = nextFreeSlot(list);
       var bl = { id: uid(), name: 'Focus', branchId: null, from: slot.from, to: slot.to,
-                 days: FB_NEWDAYS.slice(), date: null };
+                 days: fbNewDays(), date: null };
       list.push(bl); save(); paint();
       /* 2026-09-07: this passed no anchor, so the editor fell back to a fixed
          {left:120, top:120} corner of the window - which is the panel appearing "far
