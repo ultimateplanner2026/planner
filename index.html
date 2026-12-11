@@ -7638,7 +7638,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-10 21:30</span>
+    <span id="buildStamp">build 2026-12-11 00:09</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -14532,6 +14532,14 @@ function surfaceArrivals() {
     var f = window.findNode(id);
     if (!f || !f.node) return;
     var node = f.node;
+    /* CARD 151: a cloud sync can swap in a fresh copy of every task while this window is
+       open. Look the task up again by id before using it, so nothing is written into the
+       old copy (that is how a typed subtask got an empty ⋮ menu and was lost on Save). */
+    function __eaFreshNode() {
+      var g = window.findNode && window.findNode(id);
+      if (g && g.node) node = g.node;
+      return node;
+    }
 
     var body = document.createElement('div');
     body.className = 'ea';
@@ -14796,6 +14804,8 @@ function surfaceArrivals() {
       drawSubs();
     };
     window.__eaRedrawSubs = function () { drawSubs(); };
+    /* CARD 151: called when the planner's data is swapped by a sync; only while this list is on screen */
+    window.__eaOnDataSwap = function () { if (list.isConnected) drawSubs(); };
     /* CARD 118: the gear menu is built in a different module and needs to know
        WHICH task is open to snooze it. `id` is a closure local here, exactly
        like showFuture/drawSubs above, so it is published the same proven way
@@ -14844,6 +14854,7 @@ function surfaceArrivals() {
     }
 
     function drawSubs() {
+      __eaFreshNode();                 /* CARD 151 */
       list.textContent = '';
       paintChip();
       drawLevel(ordered(node.children || []), 0);
@@ -15312,7 +15323,7 @@ function surfaceArrivals() {
             window.__openActMenu(child.id, window.scrollX + r.left,
                                  window.scrollY + r.bottom + 4);
             if (typeof window.__menuPlaceUnder === 'function')
-              window.__menuPlaceUnder(dots);
+              window.__menuPlaceUnder(dots, null, dots.closest('.modal'));
           });
           rowEl.appendChild(dots);
 
@@ -15487,6 +15498,9 @@ function surfaceArrivals() {
       if (!v) return false;
       var node = parent || window.__eaNodeRef || null;
       if (!node) return false;
+      /* CARD 151: whatever object we were handed, write into the copy the planner holds NOW */
+      var __g = node.id && window.findNode ? window.findNode(node.id) : null;
+      if (__g && __g.node) node = __g.node;
       var newChild = {
         id: window.uid(),
         title: v,
@@ -30525,7 +30539,7 @@ if (r.freq === 'yearly') {
      otherwise." One placer, so every caller behaves the same instead of each doing its
      own arithmetic. Left edge to left edge, top at the control's bottom; slide or flip
      only when it would otherwise leave the window. */
-  window.__menuPlaceUnder = function (anchorEl, menuEl) {
+  window.__menuPlaceUnder = function (anchorEl, menuEl, boxEl) {
     if (!anchorEl || !anchorEl.getBoundingClientRect) return;
     function place() {
       var m = menuEl, i;
@@ -30547,6 +30561,20 @@ if (r.freq === 'yearly') {
         var above = a.top - 4 - mb.height;
         top = (above >= pad) ? above
             : Math.max(pad, window.innerHeight - pad - mb.height);
+      }
+      /* CARD 151 - operator 2026-12-11: "the pop up must be within the task not outside of
+         it". With a box (the task window) the menu stays inside it: right edge under the
+         anchor's right edge, clamped on all four sides, upward when there is no room below. */
+      if (boxEl && boxEl.getBoundingClientRect) {
+        var bx = boxEl.getBoundingClientRect(), bp = 8;
+        left = a.right - mb.width;
+        if (left + mb.width > bx.right - bp) left = bx.right - bp - mb.width;
+        if (left < bx.left + bp) left = bx.left + bp;
+        top = a.bottom + 4;
+        if (top + mb.height > bx.bottom - bp) {
+          var up = a.top - 4 - mb.height;
+          top = (up >= bx.top + bp) ? up : Math.max(bx.top + bp, bx.bottom - bp - mb.height);
+        }
       }
       m.style.position = 'fixed';
       m.style.left = Math.round(left) + 'px';
@@ -51273,6 +51301,22 @@ window.plannerAttachNoteFind = function (bar, area) {
       wrap.appendChild(mini('✕', 'Close search (Esc)', function () { close(); }));
       bar.appendChild(fb); bar.appendChild(wrap);
 };
+</script>
+<script>
+/* CARD 151 - when a cloud sync swaps the planner's data object, tell an open task window,
+   so its subtask rows point at the fresh copy. Fires only when the object really changed. */
+(function () {
+  var base = window.renderAll, last = window.Store && window.Store.data;
+  if (typeof base !== 'function') return;
+  window.renderAll = function () {
+    var r = base.apply(this, arguments);
+    try {
+      var now = window.Store && window.Store.data;
+      if (now !== last) { last = now; if (typeof window.__eaOnDataSwap === 'function') window.__eaOnDataSwap(); }
+    } catch (e) {}
+    return r;
+  };
+})();
 </script>
 </body>
 </html>
