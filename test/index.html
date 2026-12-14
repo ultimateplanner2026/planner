@@ -7606,7 +7606,6 @@ body[data-newbranch="1"] #treeFilters{
 /* CARD 154 - the Snooze until panel inside the calendar menu; a double-tap on Snooze must not zoom a phone */
 .actmenu-snooze .actmenu-reschedlab { touch-action: manipulation; }
 .actmenu .actmenu-snoozepanel { margin: 4px 4px 6px; }
-.actmenu .actmenu-snoozemore { color: var(--accent, #2f6fed) !important; }
 /* CARD 142 - operator 2026-12-03: "only the undo button has [a scrolling bar on
    the top] ... make sure it matches the other buttons" -> "approve this fix, and
    make it live". #treeDrawer (the box holding Past due / Completed / Deleted /
@@ -7714,7 +7713,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-14 14:50 TEST</span>
+    <span id="buildStamp">build 2026-12-14 15:00 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -16067,21 +16066,13 @@ function surfaceArrivals() {
             fitMenu();
             setTimeout(fitMenu, 80);   /* the dials finish laying out a moment later */
           }
-          var more = document.createElement('button');
-          more.type = 'button';
-          more.className = 'actmenu-chip actmenu-snoozemore';
-          more.textContent = 'More\u2026';
-          more.addEventListener('click', function (e) { e.stopPropagation(); openPanel(); });
-          chips.appendChild(more);
-          var lastTap = 0;
+          /* CARD 155, 2026-12-14 - operator: "Just one click on the snooze and it will populate
+             basically everything, removing the need for the more button." One click opens the
+             quick buttons AND the panel; a second click folds both away. */
           lab.addEventListener('click', function (e) {
             e.stopPropagation();
-            var now = Date.now();
-            if (now - lastTap < 400) { lastTap = 0; openPanel(); return; }   /* the second tap of a double */
-            lastTap = now;
-            wrap.classList.toggle('open');
-            if (!wrap.classList.contains('open')) closePanel();
-            fitMenu();
+            if (wrap.classList.contains('open')) { wrap.classList.remove('open'); closePanel(); fitMenu(); }
+            else openPanel();
           });
           wrap.appendChild(lab);
           wrap.appendChild(chips);
