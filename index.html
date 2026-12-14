@@ -9,10 +9,20 @@
 (function () {
   if (window.__prepaintInstalled) { return; }
   window.__prepaintInstalled = true;
+  /* card 156 (2026-12-14) - "the left side is becoming way too wide" on a new tab. On a computer-width
+     window the left side opens at a quarter of the window: never under 400px (the date would be cut
+     off), never over 70%. The saved width is no longer used there - it was being rewritten by every
+     window resize, so a narrow moment became the next tab's width. */
+  window.__treeDesktop = function () { return window.innerWidth > 900; };
+  window.__treeDefaultW = function () {
+    var iw = window.innerWidth;
+    return Math.min(Math.round(iw * 0.7), Math.max(400, Math.round(iw * 0.25)));
+  };
   try {
     var raw = window.localStorage.getItem('planner.data.v1');
     var data = JSON.parse(raw);
     var w = data && data.settings && data.settings.treeWidth;
+    if (window.__treeDesktop()) w = window.__treeDefaultW();
     if (typeof w === 'number' && isFinite(w) && w >= 220 && w <= 900) {
       var s = document.getElementById('prepaintLayout');
       if (s) { s.textContent = 'aside#treePane{width:' + w + 'px;flex:0 0 ' + w + 'px;}'; }
@@ -7641,7 +7651,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-14 15:00</span>
+    <span id="buildStamp">build 2026-12-14 18:38</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -11339,6 +11349,7 @@ window.renderHabits = function () {
     var startWidth = 0;
 
     var savedWidth = Store.data.settings && Store.data.settings.treeWidth;
+    if (window.__treeDesktop && window.__treeDesktop() && !window.__treeDragged) savedWidth = window.__treeDefaultW(); /* card 156 */
     if (savedWidth) {
       treePane.style.width = savedWidth + 'px';
       treePane.style.flexBasis = savedWidth + 'px';
@@ -11357,6 +11368,7 @@ window.renderHabits = function () {
       if (!dragging) return;
       var diff = e.clientX - startX;
       var newWidth = startWidth + diff;
+      window.__treeDragged = true; /* card 156: a drag holds for this tab */
       var minWidth = 220;
       var maxWidth = Math.floor(window.innerWidth * 0.6);
       if (newWidth < minWidth) newWidth = minWidth;
@@ -14053,9 +14065,34 @@ renderAll();
     var lead = (iso === window.todayISO()) ? 'Today' : DAYS[d.getDay()];
     var txt = lead + ' \u00b7 ' + SHORT[d.getMonth()] + ' ' + d.getDate();
     b.textContent = txt;
+    /* card 156 (2026-12-14) - "Today" only when the date can't fit; another day becomes "Tue 15". */
+    if (b.clientWidth && b.scrollWidth > b.clientWidth + 1) {
+      b.textContent = (iso === window.todayISO()) ? 'Today' : DAYS[d.getDay()] + ' ' + d.getDate();
+    }
     b.title = SHORT[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
   }
   window.__labelTodayButton = label;
+  /* card 156 - the left side changes width without a render (window resize, divider drag), so the
+     label is re-fitted whenever the left row's width changes. The row's width is the pane's, never
+     the label's, so this cannot feed back on itself. */
+  (function () {
+    var lastW = -1;
+    function refit() {
+      var tb = document.querySelector('.tree-toolbar');
+      if (!tb) return;
+      var w = tb.clientWidth;
+      if (w === lastW) return;
+      lastW = w;
+      label();
+    }
+    var tries = 0;
+    (function watch() {
+      var tb = document.querySelector('.tree-toolbar');
+      if (tb && window.ResizeObserver) { new ResizeObserver(refit).observe(tb); return; }
+      if (tries++ < 40) setTimeout(watch, 250);
+    })();
+    window.addEventListener('resize', refit);
+  })();
 
   function pick(iso) {
     window.selectedDate = iso;
@@ -19024,7 +19061,7 @@ function surfaceArrivals() {
 
   function pane() { return document.getElementById('treePane'); }
 
-  function applyWidth(px) {
+  function applyWidth(px, persist) {
     var p = pane();
     if (!p) return;
     var max = Math.round(window.innerWidth * MAXFRAC);
@@ -19033,6 +19070,7 @@ function surfaceArrivals() {
     p.style.flex = '0 0 ' + px + 'px';
     p.style.width = px + 'px';
     p.style.maxWidth = 'none';
+    if (!persist) return; /* card 156: a window resize must never become the saved width */
     try {
       if (window.Store && window.Store.data && window.Store.data.settings) {
         window.Store.data.settings.treeWidth = px;
@@ -19058,7 +19096,8 @@ function surfaceArrivals() {
     document.addEventListener('pointermove', function (e) {
       if (!drag) return;
       e.preventDefault();
-      applyWidth(Math.round(drag.startW + (e.clientX - drag.startX)));
+      window.__treeDragged = true;
+      applyWidth(Math.round(drag.startW + (e.clientX - drag.startX)), true);
     });
     document.addEventListener('pointerup', function () {
       if (!drag) return;
@@ -19069,12 +19108,14 @@ function surfaceArrivals() {
     window.addEventListener('resize', function () {
       var p = pane();
       if (!p) return;
+      if (window.__treeDesktop() && !window.__treeDragged) { applyWidth(window.__treeDefaultW()); return; }
       var currentWidth = p.getBoundingClientRect().width;
       applyWidth(Math.round(currentWidth));
     });
     var saved = null;
     try { saved = window.Store.data.settings.treeWidth; } catch (e) {}
-    if (saved) applyWidth(saved);
+    if (window.__treeDesktop()) { if (!window.__treeDragged) applyWidth(window.__treeDefaultW()); }
+    else if (saved) applyWidth(saved);
   }
 
   if (document.readyState === 'loading') {
@@ -37409,6 +37450,7 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
 (function () {
   if (window.__fullDividerInstalled) return;
   window.__fullDividerInstalled = true;
+  var homeSeq = 0; /* card 156: order of what was moved into the left row */
 
   function move() {
     var topbar = document.getElementById('topbar');
@@ -37433,11 +37475,19 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
     var onPhone = window.innerWidth <= 900;
     var target = calTopbar;
     if (onPhone) { var tt=document.querySelector('.tree-toolbar'); if (tt) target=tt; }
+    /* card 156 (2026-12-14) - this used to be one-way: a tab that loaded at 900px or less moved
+       Sync / Export / Settings / Import into the left row, and widening the window never moved them
+       back ("E...", "Setti", "I..." squeezed on the left). Everything moved into the left row is now
+       marked with its place, and goes back to the calendar row in that order once the window is wide. */
+    function markHome(el) {
+      if (!el.hasAttribute('data-cal-home')) el.setAttribute('data-cal-home', String(++homeSeq));
+    }
     var kids = Array.prototype.slice.call(topbar.children);
     for (var j = 0; j < kids.length; j++) {
       var kid = kids[j];
       if (kid.id === 'buildStamp') continue;
       if (target.contains(kid)) continue;
+      if (target !== calTopbar) markHome(kid);
       target.appendChild(kid);
     }
     if (onPhone && target !== calTopbar) {
@@ -37445,7 +37495,36 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
       for (var k = 0; k < parked.length; k++) {
         var pk = parked[k];
         if (pk.id === 'buildStamp') continue;
+        markHome(pk);
         target.appendChild(pk);
+      }
+    }
+    if (onPhone && target !== calTopbar) {
+      /* a control created later beside one that was moved (Settings is built next to Export,
+         wherever Export is) is marked with its neighbour's place so it goes back with it */
+      var lastHome = null, ttKids = Array.prototype.slice.call(target.children);
+      for (var q = 0; q < ttKids.length; q++) {
+        var tk = ttKids[q];
+        if (tk.hasAttribute('data-cal-home')) { lastHome = tk.getAttribute('data-cal-home'); continue; }
+        if (lastHome !== null) tk.setAttribute('data-cal-home', String(parseFloat(lastHome) + 0.5));
+      }
+    }
+    if (!onPhone) {
+      var homed = Array.prototype.slice.call(treeToolbar.children).filter(function (el) {
+        return el.hasAttribute('data-cal-home');
+      }).sort(function (a, b) {
+        return parseFloat(a.getAttribute('data-cal-home')) - parseFloat(b.getAttribute('data-cal-home'));
+      });
+      if (homed.length) {
+        var stampEl = document.getElementById('buildStamp');
+        var beforeEl = (stampEl && stampEl.parentNode === calTopbar) ? stampEl : null;
+        for (var h = 0; h < homed.length; h++) {
+          var hm = homed[h];
+          hm.removeAttribute('data-cal-home');
+          /* the account button sits after the build stamp, as on a tab that loads wide */
+          if (!beforeEl || hm.id === 'btnAccount') calTopbar.appendChild(hm);
+          else calTopbar.insertBefore(hm, beforeEl);
+        }
       }
     }
 
