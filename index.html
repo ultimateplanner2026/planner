@@ -7531,6 +7531,10 @@ body[data-newbranch="1"] #treeFilters{
 .actmenu-resched.actmenu-snooze.open { display: block !important; }
 .actmenu-resched.actmenu-snooze.open .actmenu-chips { display: flex !important; gap: 2px !important; padding: 0 0 6px 8px !important; }
 .actmenu-resched.actmenu-snooze .actmenu-chip { white-space: nowrap !important; }
+/* CARD 154 - the Snooze until panel inside the calendar menu; a double-tap on Snooze must not zoom a phone */
+.actmenu-snooze .actmenu-reschedlab { touch-action: manipulation; }
+.actmenu .actmenu-snoozepanel { margin: 4px 4px 6px; }
+.actmenu .actmenu-snoozemore { color: var(--accent, #2f6fed) !important; }
 /* CARD 142 - operator 2026-12-03: "only the undo button has [a scrolling bar on
    the top] ... make sure it matches the other buttons" -> "approve this fix, and
    make it live". #treeDrawer (the box holding Past due / Completed / Deleted /
@@ -7638,7 +7642,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-14 14:22</span>
+    <span id="buildStamp">build 2026-12-14 14:50</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -15939,9 +15943,73 @@ function surfaceArrivals() {
             });
             chips.appendChild(b);
           });
+          /* CARD 154, 2026-12-14 - operator: "if I click twice on the snooze button, the settings
+             will open for more options ... similar to what we have inside the edit button" ->
+             "I like the combination of AN and AP". The Edit window's own "Snooze until" panel
+             (same classes, same buildTimeSpinner dials, same __snoozeSet) opens INSIDE this menu,
+             by a double-click on Snooze (AN) or by the More... button (AP). Still today only. */
+          var pan = null;
+          function fitMenu() {
+            /* the menu grows when the chips or the panel open - keep all of it on screen */
+            var m = wrap.closest ? wrap.closest('.actmenu') : null;
+            if (!m) return;
+            var r = m.getBoundingClientRect();
+            if (r.right > window.innerWidth - 8) m.style.left = Math.max(8, Math.round(window.innerWidth - r.width - 8)) + 'px';
+            r = m.getBoundingClientRect();
+            if (r.bottom > window.innerHeight - 8) m.style.top = Math.max(8, Math.round(window.innerHeight - r.height - 8)) + 'px';
+          }
+          function closePanel() { if (pan && pan.parentNode) pan.parentNode.removeChild(pan); pan = null; }
+          function openPanel() {
+            wrap.classList.add('open');
+            if (pan) { fitMenu(); return; }
+            pan = document.createElement('div');
+            pan.className = 'ea-snoozepanel actmenu-snoozepanel';
+            pan.addEventListener('click', function (e) { e.stopPropagation(); });
+            var h = document.createElement('div'); h.className = 'ea-snoozehead'; h.textContent = 'Snooze until';
+            var sb = document.createElement('div'); sb.className = 'ea-snoozesub';
+            sb.textContent = 'it leaves the list and comes back on its own, today';
+            var row = document.createElement('div'); row.className = 'ea-snoozedial';
+            var tin = document.createElement('input'); tin.type = 'time'; tin.className = 'ea-snoozetime';
+            tin.value = plus(1);
+            row.appendChild(tin);
+            var go = document.createElement('button'); go.type = 'button'; go.className = 'ea-snoozego';
+            go.textContent = 'Snooze';
+            row.appendChild(go);
+            if (typeof window.buildTimeSpinner === 'function') {
+              try {
+                var dial = window.buildTimeSpinner(tin.value, function (v) { tin.value = v; });
+                tin.style.display = 'none';
+                row.insertBefore(dial, tin);
+                row.style.alignItems = 'center';
+              } catch (er) { tin.style.display = ''; }
+            }
+            go.addEventListener('click', function (e) {
+              e.stopPropagation();
+              if (!tin.value) return;
+              closeMenus();
+              window.__snoozeSet(id, tin.value);
+              if (window.renderAll) window.renderAll();
+            });
+            pan.appendChild(h); pan.appendChild(sb); pan.appendChild(row);
+            wrap.appendChild(pan);
+            fitMenu();
+            setTimeout(fitMenu, 80);   /* the dials finish laying out a moment later */
+          }
+          var more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'actmenu-chip actmenu-snoozemore';
+          more.textContent = 'More\u2026';
+          more.addEventListener('click', function (e) { e.stopPropagation(); openPanel(); });
+          chips.appendChild(more);
+          var lastTap = 0;
           lab.addEventListener('click', function (e) {
             e.stopPropagation();
+            var now = Date.now();
+            if (now - lastTap < 400) { lastTap = 0; openPanel(); return; }   /* the second tap of a double */
+            lastTap = now;
             wrap.classList.toggle('open');
+            if (!wrap.classList.contains('open')) closePanel();
+            fitMenu();
           });
           wrap.appendChild(lab);
           wrap.appendChild(chips);
@@ -15968,6 +16036,15 @@ function surfaceArrivals() {
       }
     }
     document.body.appendChild(menu);
+    /* CARD 154 - size the menu for the Snooze quick buttons from the start. Opening them used to
+       widen the menu and shift it left, so the second tap of a double-click missed Snooze. */
+    var szRow = menu.querySelector('.actmenu-snooze');
+    if (szRow && !szRow.classList.contains('open')) {
+      szRow.classList.add('open');
+      var szW = menu.getBoundingClientRect().width;
+      szRow.classList.remove('open');
+      menu.style.minWidth = Math.ceil(szW) + 'px';
+    }
     var r = menu.getBoundingClientRect();
     if (r.bottom > window.innerHeight) menu.style.top = Math.round(y - r.height) + 'px';
     if (r.right > window.innerWidth) menu.style.left = Math.round(window.innerWidth - r.width - 8) + 'px';
