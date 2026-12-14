@@ -7710,7 +7710,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-11 00:39 TEST</span>
+    <span id="buildStamp">build 2026-12-14 14:22 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -40626,6 +40626,7 @@ body[data-fb="on"] .fb-band { display: block; }
   if (window.__fbInstalled) return;
   window.__fbInstalled = true;
 
+  var FB_AUTO_BLUE = '#2f6feb';
   var PALETTE = ['#2f6feb', '#16a34a', '#db2777', '#ea580c', '#7c3aed', '#0891b2', '#ca8a04', '#64748b'];
 
   function store() {
@@ -40659,7 +40660,9 @@ body[data-fb="on"] .fb-band { display: block; }
        A colour the operator picked by hand outranks the one derived from the
        branch. Sessions with no colour set behave exactly as before. */
     if (bl.color) return bl.color;
-    if (!bl.branchId) return '#6b7280';
+    /* CARD 153, 2026-12-14 - operator: "just the auto black was removed and make it blue".
+       No Auto button any more, so a session with no colour of its own is BLUE. */
+    return FB_AUTO_BLUE;
     var nd = branchOf(bl.branchId);
     if (nd && nd.areaId && window.areaById) {
       var a = window.areaById(nd.areaId);
@@ -42127,12 +42130,12 @@ body[data-fb="on"] .fb-band { display: block; }
       var kids = swatches.querySelectorAll('.fb-sw'), i;
       for (i = 0; i < kids.length; i++) {
         var want = kids[i].getAttribute('data-c') || '';
-        var on = (want === '') ? !bl.color : (bl.color === want);
+        var on = ((bl.color || FB_AUTO_BLUE) === want);
         kids[i].className = 'fb-sw' + (on ? ' on' : '');
       }
     }
     (function () {
-      var opts = [''].concat(PALETTE), i;
+      var opts = PALETTE.slice(), i;
       for (i = 0; i < opts.length; i++) {
         (function (c) {
           var b = document.createElement('button');
