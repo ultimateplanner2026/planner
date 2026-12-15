@@ -7651,7 +7651,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-14 22:55</span>
+    <span id="buildStamp">build 2026-12-14 23:30</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -29071,7 +29071,10 @@ if (r.freq === 'yearly') {
          is REPLACED by the next, never stacked beside it, so a day can never show
          the same item twice. */
       if (base.call(this, node, iso)) return false;   /* today IS an occurrence */
-      if (moves[probe]) return false;           /* already moved somewhere explicit */
+      /* card 157 fix: moves[probe] = {to: probe, time} only re-times that day's own
+         occurrence (a focus session moved it) - it did not move it anywhere, so it
+         still rolls over when missed. */
+      if (moves[probe] && moves[probe].to !== probe) return false;   /* already moved somewhere explicit */
       node.__rolledFrom = probe;                /* so the row can say so */
       return true;
     }
@@ -41017,7 +41020,16 @@ body[data-fb="on"] .fb-band { display: block; }
     for (k in mv) {
       if (Object.prototype.hasOwnProperty.call(mv, k) && mv[k] && mv[k].to === it.iso) { mv[k].time = t; return; }
     }
-    mv[it.iso] = { to: it.iso, time: t };
+    /* fix B: on a day where it only shows by ROLLOVER, the occurrence belongs to the
+       day it rolled from - record it as moved from there, the way a drag does */
+    var key = it.iso;
+    try {
+      if (window.__rawRepeatMatches && !window.__rawRepeatMatches(n, it.iso) &&
+          window.plannerRepeatMatches && window.plannerRepeatMatches(n, it.iso) && n.__rolledFrom) {
+        key = n.__rolledFrom;
+      }
+    } catch (e) {}
+    mv[key] = { to: it.iso, time: t };
   }
   /* everything that goes with this change, worked out BEFORE the session is split or
      saved. `wide` = the change applies to every week (the repeating session itself). */
@@ -41045,16 +41057,25 @@ body[data-fb="on"] .fb-band { display: block; }
           } else {
             /* the series time moves only when EVERY occurrence of the next 8 weeks
                falls on a day this session covers and the session owns that hour */
-            var s0 = toMin(n.time), every = true, any = false, k;
-            for (k = 0; k < 56 && every; k++) {
+            var s0 = toMin(n.time), every = true, any = false, k, own = [], plain = [];
+            for (k = 0; k < 56; k++) {
               var d = addDays(today, k);
-              if (!window.plannerRepeatMatches || !window.plannerRepeatMatches(n, d)) continue;
+              if (d === iso) continue;
               var oc = window.__occurrenceFor ? window.__occurrenceFor(n, d) : { shows: null };
-              if (oc.shows !== null) continue;        /* a moved day keeps its own time */
+              if (oc.shows === false) continue;
+              var raw = window.__rawRepeatMatches ? window.__rawRepeatMatches(n, d)
+                                                  : (window.plannerRepeatMatches && window.plannerRepeatMatches(n, d));
+              if (oc.shows !== true && !raw) continue;
+              var st2 = (oc.shows === true && oc.time) ? toMin(oc.time) : s0;
+              var mine = appliesTo(bl, d) && carryOwner(st2, d, bl, was) === bl;
+              if (oc.shows === true && oc.time) { if (mine) own.push({ n: n, iso: d, start: st2, rep: true }); continue; }
               any = true;
-              if (!appliesTo(bl, d) || carryOwner(s0, d, bl, was) !== bl) every = false;
+              if (mine) plain.push({ n: n, iso: d, start: s0, rep: true }); else every = false;
             }
-            if (any && every) plan.series.push(n);
+            /* a day with its own time moves on its own; the rest move as a series when
+               every one of them is in the session, otherwise one by one (fix E) */
+            if (any && every) plan.series.push(n); else plan.wide = plan.wide.concat(plain);
+            plan.wide = plan.wide.concat(own);
           }
         }
         walk(n.children);
@@ -41105,7 +41126,13 @@ body[data-fb="on"] .fb-band { display: block; }
     if (!iso) iso = window.selectedDate;   /* day view: the two are the same */
     if (!iso) { save(); return; }
     var band = liveBand(bl.id);
+    /* fix D: closed with an outside click = nothing chosen = nothing changes */
+    window.__fbScopeCancel = function () {
+      bl.from = was.from; bl.to = was.to; paint();
+      if (window.renderAll) window.renderAll();
+    };
     askScope(bl, iso, band, function (target) {
+      window.__fbScopeCancel = null;
       if (target !== bl) {
         bl.from = was.from; bl.to = was.to;            /* the weekly session never moved */
         target.from = now.from; target.to = now.to;    /* this one day did */
@@ -41607,6 +41634,12 @@ body[data-fb="on"] .fb-band { display: block; }
               e.stopPropagation();
               /* open where the cursor is, not at the band's left edge - the band spans the
                  whole column, so anchoring to it threw the panel to the far left. */
+              var dn = band; window.__fbEditorIso = null;   /* card 157 fix F: this column's day */
+              while (dn && dn !== document.body) {
+                var di = dn.getAttribute && (dn.getAttribute('data-iso') || (dn.dataset && dn.dataset.iso));
+                if (di) { window.__fbEditorIso = di; break; }
+                dn = dn.parentNode;
+              }
               openEditor(b, band, { x: e.clientX, y: e.clientY });
             });
           })(bl);
@@ -42014,9 +42047,13 @@ body[data-fb="on"] .fb-band { display: block; }
       /* card 157: the tasks that belong to it, and their chips on this day */
       var carried = [];
       (function () {
-        var mem = carryMembers(bl, dayIso, was), col = null, cs = document.querySelectorAll('.tgcol'), q;
-        for (q = 0; q < cs.length; q++) {
-          if ((cs[q].getAttribute('data-iso') || (cs[q].dataset && cs[q].dataset.iso)) === dayIso) { col = cs[q]; break; }
+        var mem = carryMembers(bl, dayIso, was), col = band.closest ? band.closest('.tgcol') : null, q;
+        if (!col) {
+          var cs = document.querySelectorAll('.tgcol');
+          for (q = 0; q < cs.length; q++) {
+            if (cs[q].getBoundingClientRect().height > 0 &&
+                (cs[q].getAttribute('data-iso') || (cs[q].dataset && cs[q].dataset.iso)) === dayIso) { col = cs[q]; break; }
+          }
         }
         if (!col) return;
         for (q = 0; q < mem.length; q++) {
@@ -42062,6 +42099,7 @@ body[data-fb="on"] .fb-band { display: block; }
         document.removeEventListener('pointerup', up);
         var b = liveBand(bl.id);
         if (b) b.className = b.className.replace(/ ?fb-dragging/g, '');
+        for (var cc = 0; cc < carried.length; cc++) { carried[cc].style.transform = ''; carried[cc].style.zIndex = ''; }
         if (!moved) return;
         /* 2026-09-18, operator: "if I'm on the weekly and I try to change the timing on
            one of the sessions, it does not allow me to change only that day, it changes
@@ -42350,6 +42388,10 @@ body[data-fb="on"] .fb-band { display: block; }
 
   /* ---------- the editor ---------- */
   function closeEditor() {
+    if (window.__fbScopeCancel && document.querySelector('.fb-scope')) {
+      var cancel = window.__fbScopeCancel; window.__fbScopeCancel = null;
+      try { cancel(); } catch (e) {}
+    }
     var p = document.querySelectorAll('.fb-pop'), i;
     for (i = 0; i < p.length; i++) p[i].parentNode.removeChild(p[i]);
   }
@@ -42597,18 +42639,19 @@ body[data-fb="on"] .fb-band { display: block; }
                               : 'The start has to be before the end');
           return;
         }
+        var dIso = bl.date || window.__fbEditorIso || window.selectedDate;   /* fix F */
         var list = store() || [], i;
         for (i = 0; i < list.length; i++) {
           if (list[i] === bl) continue;
-          if (!sameWhen(list[i], bl, window.selectedDate)) continue;
+          if (!sameWhen(list[i], bl, dIso)) continue;
           if (overlaps(trial, list[i])) {
             fbHint('No room \u2014 that runs into ' + describeSession(list[i]));
             return;
           }
         }
         if (v === bl[key]) { return; }
-        var cPlan = carryPlan(bl, window.selectedDate, { from: bl.from, to: bl.to }, trial); /* card 157 */
-        askScope(bl, window.selectedDate, pop, function (target) {
+        var cPlan = carryPlan(bl, dIso, { from: bl.from, to: bl.to }, trial); /* card 157 */
+        askScope(bl, dIso, pop, function (target) {
           target[key] = v; carryApply(cPlan, target === bl); save(); paint();
           /* the editor is now pointed at the copy, so further edits in this
              panel keep going to the one day the operator chose */
