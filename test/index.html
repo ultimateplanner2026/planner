@@ -7723,7 +7723,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-14 18:38 TEST</span>
+    <span id="buildStamp">build 2026-12-14 22:55 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -40998,9 +40998,178 @@ body[data-fb="on"] .fb-band { display: block; }
      if the answer is "just this day" we put the repeating session back the way it was
      and give the new hours to a copy for that day alone.
      2026-09-18, operator: dragging on the weekly view changed every week. */
+
+  /* ===================================================================== CARD 157
+     2026-12-14, operator: "If a task is moved inside of a focus session, then it
+     belongs to the focus session. And anything that is happening to the focus
+     session is happening to whatever is inside of the focus session." And: "If ...
+     session mode is deactivated, then the tasks are free."
+
+     Nothing linked a task to a session - "inside" was only a colour worked out from
+     the task's time on every paint - so dragging a session left its tasks behind.
+     A task now belongs to the FIRST session (list order, same as markInside) that
+     applies on that day and whose hours hold the task's start. Membership is read
+     from the data, not the screen, so tasks hidden by a filter travel too. */
+  function carryHasRepeat(n) {
+    return !!(n && n.repeat && typeof n.repeat.freq === 'string' && n.repeat.freq &&
+              n.repeat.freq !== 'none' && n.repeat.freq !== 'never');
+  }
+  function carryStart(n, iso) {               /* minutes, or null when untimed */
+    if (!n || !n.time) return null;           /* untimed: never placed by a session */
+    var t = n.time;
+    try { if (window.tgTimeOf) t = window.tgTimeOf({ node: n, onDate: iso }) || n.time; } catch (e) {}
+    return toMin(t);
+  }
+  function carryOnDay(n, iso) {               /* does node n draw on iso? */
+    if (n.__hideTask) return false;
+    if (!carryHasRepeat(n)) return n.date === iso;
+    var oc = window.__occurrenceFor ? window.__occurrenceFor(n, iso) : { shows: null };
+    if (oc.shows === true) return true;
+    if (oc.shows === false) return false;
+    return !!(window.plannerRepeatMatches && window.plannerRepeatMatches(n, iso));
+  }
+  /* the block that owns minute m on iso, judging `bl` by `range` (its hours before the gesture) */
+  function carryOwner(m, iso, bl, range) {
+    var list = store() || [], i;
+    for (i = 0; i < list.length; i++) {
+      var b = list[i];
+      if (!appliesTo(b, iso)) continue;
+      var r = (b === bl) ? range : b;
+      if (m >= toMin(r.from) && m < toMin(r.to)) return b;
+    }
+    return null;
+  }
+  /* every task / event on iso that belongs to bl while bl sits at `range` */
+  function carryMembers(bl, iso, range) {
+    var out = [];
+    if (!iso || !isOn()) return out;
+    var D = window.Store && window.Store.data;
+    if (!D) return out;
+    (function walk(a) {
+      var i;
+      for (i = 0; i < (a || []).length; i++) {
+        var n = a[i];
+        if (!n) continue;
+        if (carryOnDay(n, iso) && n.time) {
+          var st = carryStart(n, iso);
+          if (st !== null && carryOwner(st, iso, bl, range) === bl)
+            out.push({ n: n, iso: iso, start: st, rep: carryHasRepeat(n) });
+        }
+        walk(n.children);
+      }
+    })(D.tree);
+    var ev = D.events || [], k;
+    for (k = 0; k < ev.length; k++) {
+      var e = ev[k];
+      if (!e || e.date !== iso || !e.time) continue;
+      var es = toMin(e.time);
+      if (carryOwner(es, iso, bl, range) === bl) out.push({ n: e, iso: iso, start: es, ev: true });
+    }
+    return out;
+  }
+  /* where a member lands: same length -> shifted; length changed -> kept inside */
+  function carryMap(was, now) {
+    var w0 = toMin(was.from), w1 = toMin(was.to), n0 = toMin(now.from), n1 = toMin(now.to);
+    if (w1 - w0 === n1 - n0) {
+      return function (m) { return Math.max(0, Math.min(24 * 60 - 15, m + (n0 - w0))); };
+    }
+    return function (m) {
+      if (m < n0) return n0;
+      if (m >= n1) return Math.max(n0, n1 - 15);
+      return m;
+    };
+  }
+  function carryWrite(it, m) {
+    var t = fromMin(m), n = it.n;
+    if (it.ev || !it.rep) { n.time = t; return; }
+    /* one occurrence of a repeating task: the day's own move entry carries the
+       time (tgTimeOf / __occurrenceFor read it). NOT __moveOccurrence(from == to):
+       that path rewrites node.time, i.e. every day of the series. */
+    var mv = n.repeat.moves || (n.repeat.moves = {}), k;
+    for (k in mv) {
+      if (Object.prototype.hasOwnProperty.call(mv, k) && mv[k] && mv[k].to === it.iso) { mv[k].time = t; return; }
+    }
+    mv[it.iso] = { to: it.iso, time: t };
+  }
+  /* everything that goes with this change, worked out BEFORE the session is split or
+     saved. `wide` = the change applies to every week (the repeating session itself). */
+  function carryPlan(bl, iso, was, now) {
+    var plan = { day: carryMembers(bl, iso, was), wide: [], series: [], was: was, now: now, bl: bl, iso: iso };
+    if (!repeats(bl)) return plan;
+    var D = window.Store && window.Store.data, today = window.todayISO ? window.todayISO() : iso;
+    if (!D) return plan;
+    var seen = {}, i;
+    for (i = 0; i < plan.day.length; i++) seen[plan.day[i].n.id] = 1;
+    function addDays(iso0, n) { var d = window.parseISO(iso0); d.setDate(d.getDate() + n);
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    (function walk(a) {
+      var j;
+      for (j = 0; j < (a || []).length; j++) {
+        var n = a[j];
+        if (!n) continue;
+        if (n.time && !n.__hideTask) {
+          if (!carryHasRepeat(n)) {
+            if (n.date && n.date !== iso && n.date >= today && appliesTo(bl, n.date)) {
+              var st = toMin(n.time);
+              if (carryOwner(st, n.date, bl, was) === bl)
+                plan.wide.push({ n: n, iso: n.date, start: st, rep: false });
+            }
+          } else {
+            /* the series time moves only when EVERY occurrence of the next 8 weeks
+               falls on a day this session covers and the session owns that hour */
+            var s0 = toMin(n.time), every = true, any = false, k;
+            for (k = 0; k < 56 && every; k++) {
+              var d = addDays(today, k);
+              if (!window.plannerRepeatMatches || !window.plannerRepeatMatches(n, d)) continue;
+              var oc = window.__occurrenceFor ? window.__occurrenceFor(n, d) : { shows: null };
+              if (oc.shows !== null) continue;        /* a moved day keeps its own time */
+              any = true;
+              if (!appliesTo(bl, d) || carryOwner(s0, d, bl, was) !== bl) every = false;
+            }
+            if (any && every) plan.series.push(n);
+          }
+        }
+        walk(n.children);
+      }
+    })(D.tree);
+    var ev = D.events || [], e2;
+    for (i = 0; i < ev.length; i++) {
+      e2 = ev[i];
+      if (!e2 || !e2.time || !e2.date || e2.date === iso || e2.date < today || !appliesTo(bl, e2.date)) continue;
+      if (carryOwner(toMin(e2.time), e2.date, bl, was) === bl)
+        plan.wide.push({ n: e2, iso: e2.date, start: toMin(e2.time), ev: true });
+    }
+    return plan;
+  }
+  /* write it. `everyWeek` false = only the day that was changed. */
+  function carryApply(plan, everyWeek) {
+    if (!plan) return 0;
+    var map = carryMap(plan.was, plan.now), done = 0, i, sid = {};
+    if (everyWeek) {
+      for (i = 0; i < plan.series.length; i++) {
+        plan.series[i].time = fromMin(map(toMin(plan.series[i].time)));
+        sid[plan.series[i].id] = 1; done++;
+      }
+    }
+    for (i = 0; i < plan.day.length; i++) {
+      var it = plan.day[i];
+      /* a series that just moved already carries this day - unless this day has its own time */
+      if (it.rep && sid[it.n.id]) {
+        var oc = window.__occurrenceFor ? window.__occurrenceFor(it.n, it.iso) : { shows: null };
+        if (oc.shows !== true) continue;
+      }
+      carryWrite(it, map(it.start)); done++;
+    }
+    if (everyWeek) for (i = 0; i < plan.wide.length; i++) { carryWrite(plan.wide[i], map(plan.wide[i].start)); done++; }
+    return done;
+  }
+  window.__fbCarry = { members: carryMembers, plan: carryPlan, apply: carryApply, map: carryMap };
+
   function askAfterDrag(bl, was, now, iso) {
     if (!was || (was.from === now.from && was.to === now.to)) { save(); return; }
-    if (bl.date) { save(); return; }                  /* already a one-off */
+    /* card 157: who goes with it, worked out before anything is split or saved */
+    var plan = carryPlan(bl, iso || window.selectedDate, was, now);
+    if (bl.date) { carryApply(plan, false); save(); return; }   /* already a one-off */
     /* The day must be captured from the band the pointer actually went down on -
        liveBand() re-queries and returns the FIRST band with this id, which on the
        weekly view is a different day. Measured: dragged 13 Sep, liveBand found the
@@ -41013,6 +41182,7 @@ body[data-fb="on"] .fb-band { display: block; }
         bl.from = was.from; bl.to = was.to;            /* the weekly session never moved */
         target.from = now.from; target.to = now.to;    /* this one day did */
       }
+      carryApply(plan, target === bl);                 /* card 157: its tasks go with it */
       save(); paint();
     });
   }
@@ -41913,6 +42083,26 @@ body[data-fb="on"] .fb-band { display: block; }
       })(band);
       var HOUR = (window.TG && window.TG.HOUR_PX) ? window.TG.HOUR_PX : 60;
       var span = toMin(bl.to) - toMin(bl.from), from0 = toMin(bl.from);
+      /* card 157: the tasks that belong to it, and their chips on this day */
+      var carried = [];
+      (function () {
+        var mem = carryMembers(bl, dayIso, was), col = null, cs = document.querySelectorAll('.tgcol'), q;
+        for (q = 0; q < cs.length; q++) {
+          if ((cs[q].getAttribute('data-iso') || (cs[q].dataset && cs[q].dataset.iso)) === dayIso) { col = cs[q]; break; }
+        }
+        if (!col) return;
+        for (q = 0; q < mem.length; q++) {
+          var els = col.querySelectorAll('.tgevent[data-node-id="' + mem[q].n.id + '"]'), z;
+          for (z = 0; z < els.length; z++) carried.push(els[z]);
+        }
+      })();
+      function carryShow() {
+        var px = (toMin(bl.from) - from0) / 60 * HOUR, c;
+        for (c = 0; c < carried.length; c++) {
+          carried[c].style.transform = px ? 'translateY(' + px + 'px)' : '';
+          carried[c].style.zIndex = px ? '5' : '';
+        }
+      }
       function move(ev) {
         var dy = ev.clientY - startY;
         if (!moved) {
@@ -41937,6 +42127,7 @@ body[data-fb="on"] .fb-band { display: block; }
         bl.from = trial.from; bl.to = trial.to;
         paint();
         var b = liveBand(bl.id); if (b) b.className += ' fb-dragging';
+        carryShow();
       }
       function up() {
         document.removeEventListener('pointermove', move);
@@ -42040,7 +42231,7 @@ body[data-fb="on"] .fb-band { display: block; }
       if (!iso || !id || !window.findNode) continue;
       var f = window.findNode(id);
       if (!f || !f.node || !f.node.time) continue;
-      var st = toMin(f.node.time), j;
+      var st = carryStart(f.node, iso), j;   /* card 157 */
       for (j = 0; j < list.length; j++) {
         var bl = list[j];
         if (!appliesTo(bl, iso)) continue;
@@ -42488,8 +42679,9 @@ body[data-fb="on"] .fb-band { display: block; }
           }
         }
         if (v === bl[key]) { return; }
+        var cPlan = carryPlan(bl, window.selectedDate, { from: bl.from, to: bl.to }, trial); /* card 157 */
         askScope(bl, window.selectedDate, pop, function (target) {
-          target[key] = v; save(); paint();
+          target[key] = v; carryApply(cPlan, target === bl); save(); paint();
           /* the editor is now pointed at the copy, so further edits in this
              panel keep going to the one day the operator chose */
           if (target !== bl) { closeEditor(); openEditor(target, null, null); }
