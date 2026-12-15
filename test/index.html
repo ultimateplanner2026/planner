@@ -7723,7 +7723,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-15 00:30 TEST</span>
+    <span id="buildStamp">build 2026-12-15 12:07 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -37370,9 +37370,16 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
        It sets the view directly and redraws. It must NOT call show() or click a
        tab - both re-enter the 500ms tab builder and LOCKED THE MAIN THREAD
        three times on 2026-11-25. */
+    /* CARD 160, operator 2026-12-15: on the PHONE the calendar is a bottom-bar tab again ("remove the
+       calendar view and add it to the bottom icons"), so this row and its divider are not added there.
+       The computer keeps both. Same 700px test as the bar's own phone list, so the two can never
+       disagree about what a phone is. bCal/bSep2 stay NAMED in the reorder below, which only moves
+       nodes that are in the menu, so leaving them out needs nothing else. */
+    var phone160 = false;
+    try { phone160 = window.matchMedia('(max-width: 700px)').matches; } catch (e) { }
     var bSep2 = document.createElement('div');
     bSep2.className = 'gearsep';
-    menuEl.appendChild(bSep2);
+    if (!phone160) menuEl.appendChild(bSep2);
 
     var bCal = document.createElement('button');
     bCal.type = 'button';
@@ -37385,7 +37392,7 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
       document.body.setAttribute('data-bb', 'day');
       if (window.renderAll) window.renderAll();
     };
-    menuEl.appendChild(bCal);
+    if (!phone160) menuEl.appendChild(bCal);   /* CARD 160: the phone uses the Calendar tab */
 
     /* ============================================================== CARD 90
        operator 2026-11-19: "remove new goal from tree its reducntant, so it
@@ -39219,8 +39226,17 @@ body[data-habits-left="1"] #habitsLeft {
   function rebuildBar() {
     var bar = document.getElementById('bottomBar');
     if (!bar) return false;
-    if (bar.getAttribute('data-habits') === '1') return true;
+    /* CARD 160: a bar built for the OTHER layout is rebuilt. MEASURED on build 00:30: turn a phone to
+       landscape (wider than 700px) and back, and the bar kept the computer's list - no Setting - until
+       a reload, because this returned early on data-habits alone. With "Calendar view" gone from the
+       phone's gear menu that would also strand the calendar, so the layout is part of the test now. */
+    var PHONE0 = false;
+    try { PHONE0 = window.matchMedia('(max-width: 700px)').matches; } catch (e) { }
+    var layout0 = PHONE0 ? 'phone' : 'wide';
+    if (bar.getAttribute('data-habits') === '1' && bar.getAttribute('data-bar-layout') === layout0) return true;
+    var rebuilt0 = bar.getAttribute('data-habits') === '1';
     bar.setAttribute('data-habits', '1');
+    bar.setAttribute('data-bar-layout', layout0);
     /* 2026-09-26, operator: "whenever I resize the browser the three icons for
        plan alarms and habits changes to a different icon, that should not happen."
        MEASURED crossing 700px upward: SVG [Plan,Alarms,Habits] -> EMOJI
@@ -39265,7 +39281,10 @@ body[data-habits-left="1"] #habitsLeft {
          control and keeps its 'Day'.
          MEASURED at 412/360/320px: "Calendar" is 56px in an 80-103px tab, so
          it fits at every phone size with room to spare. */
-      ? [['plan', 'Plan'], ['alarms', 'Alarms'], ['habits', 'Habits'], ['settings', 'Setting']]
+      /* CARD 160, operator 2026-12-15: "In the phone, remove the calendar view and add it to the bottom
+         icons. Left of plan", then "Actually make calendar right of plan". The tab the phone had until
+         25 Nov comes back - the same id 'day', label 'Calendar' and svg('day') - SECOND, right of Plan. */
+      ? [['plan', 'Plan'], ['day', 'Calendar'], ['alarms', 'Alarms'], ['habits', 'Habits'], ['settings', 'Setting']]
       : [['plan', 'Plan'], ['alarms', 'Alarms'], ['habits', 'Habits']];
     for (var i = 0; i < defs.length; i++) {
       (function (id, label) {
@@ -39346,6 +39365,22 @@ body[data-habits-left="1"] #habitsLeft {
         show('day');
       }
     } catch (e) { /* a default must never cost them the bar */ }
+    /* CARD 160: after a layout rebuild, light the tab for the screen that is showing - or, on a phone
+       with no screen chosen (the older module clears data-bb when it goes wide), open Plan exactly as
+       the first boot does. */
+    if (rebuilt0) {
+      try {
+        var cur0 = document.body.getAttribute('data-bb');
+        if (cur0) {
+          var bs0 = bar.querySelectorAll('[data-tab]'), k0;
+          for (k0 = 0; k0 < bs0.length; k0++) {
+            if (bs0[k0].getAttribute('data-tab') === cur0) bs0[k0].className += ' on';
+          }
+        } else if (PHONE0) {
+          show('plan');
+        }
+      } catch (e) { }
+    }
     return true;
   }
 
@@ -39407,6 +39442,9 @@ body[data-habits-left="1"] #habitsLeft {
     if ((id === 'plan' || id === 'day') && window.__habitsLeft) {
       window.__habitsLeft(false);
     }
+    /* CARD 160: the Calendar tab shows exactly what the gear's "Calendar view" row showed - that row set
+       data-bb="day" and redrew; data-bb is set above, so redraw here. */
+    if (id === 'day' && window.renderAll) { try { window.renderAll(); } catch (e) { } }
     if (id === 'plan') {
       /* CARD 5, 2026-09-21 - operator: "when I press plan after setting it doesn't
          show me the priority tree".
