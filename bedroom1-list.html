@@ -1260,7 +1260,7 @@ store. Both are sold as single pieces, so pick up 12 of each.</p>
 </div><div id="pane-shop" hidden><section id="shopping-by-retailer" style="padding:24px 4vw;max-width:1500px;margin:auto">
 <style>#shopping-by-retailer input[type=checkbox]{width:20px;height:20px;cursor:pointer;accent-color:#3e805a;margin:0}#shopping-by-retailer td:has(input[type=checkbox]){padding:10px 6px!important}@media(max-width:760px){#shopping-by-retailer input[type=checkbox]{width:22px;height:22px}}#shopping-by-retailer tr.irow{transition:opacity .15s}#shopping-by-retailer .ithumb{width:44px;height:44px;object-fit:contain;border-radius:6px;background:#f4f6f3;display:block}#shopping-by-retailer .nopic{width:44px;height:44px;border-radius:6px;background:#f0f2ef;display:block}#shopping-by-retailer .tdpic{width:52px}@media(max-width:760px){#shopping-by-retailer .ithumb,#shopping-by-retailer .nopic{width:38px;height:38px}#shopping-by-retailer .tdpic{width:44px;padding:5px 4px!important}#shopping-by-retailer table{width:100%;table-layout:fixed}#shopping-by-retailer th,#shopping-by-retailer td{padding:7px 4px!important}#shopping-by-retailer td:has(input[type=checkbox]){padding:7px 2px!important}#shopping-by-retailer th:nth-child(1),#shopping-by-retailer td:nth-child(1),#shopping-by-retailer th:nth-child(2),#shopping-by-retailer td:nth-child(2){width:10%!important;min-width:0}#shopping-by-retailer th:nth-child(3),#shopping-by-retailer td:nth-child(3){width:14%!important;min-width:0}#shopping-by-retailer th:nth-child(5),#shopping-by-retailer td:nth-child(5),#shopping-by-retailer th:nth-child(7),#shopping-by-retailer td:nth-child(7){display:none!important}#shopping-by-retailer th:nth-child(4),#shopping-by-retailer td:nth-child(4){width:45%!important;min-width:0}#shopping-by-retailer .iname{word-break:normal;overflow-wrap:anywhere;font-size:12.5px;line-height:1.35}#shopping-by-retailer th:nth-child(6),#shopping-by-retailer td:nth-child(6){width:21%!important;min-width:0;font-size:12px}#shopping-by-retailer tr.subrow td{font-size:12px;white-space:normal;word-break:normal;overflow-wrap:anywhere}#shopping-by-retailer tr.sizehdr td{font-size:11.5px;white-space:normal}#shopping-by-retailer .qchip{display:block!important;width:fit-content}}#shopping-by-retailer .qchip{display:none;font-size:11.5px;color:#6b7280;background:#f1f4f0;border-radius:4px;padding:1px 6px;margin-top:3px}#shopping-by-retailer button.btnret{background:#fff;border:1px solid #c3cbc4;border-radius:7px;color:#243b32;font-weight:600;cursor:pointer;line-height:1.5}#shopping-by-retailer button.btnret:hover{background:#eef2ec}#shopping-by-retailer button.btnret[aria-expanded="false"]{background:#243b32;color:#fff;border-color:#243b32}</style>
 <h2 style="font-size:26px">Shopping list &mdash; sorted by retailer</h2>
-<p class="muted" style="font-size:14px">Everything still to buy, grouped by where you order it. <strong>136 items</strong> across <strong>13 retailers</strong> &mdash; <strong>$6,464.36</strong> priced, 26 still price-pending. <span style="color:#8a9690">Rebuilt 16 Dec 2026, 12:48.</span></p>
+<p class="muted" style="font-size:14px">Everything still to buy, grouped by where you order it. <strong>136 items</strong> across <strong>13 retailers</strong> &mdash; <strong>$6,464.36</strong> priced, 26 still price-pending. <span style="color:#8a9690">Rebuilt 16 Dec 2026, 13:44.</span></p>
 <div id="progwrap" style="background:#fff;border-radius:12px;padding:16px 18px;margin:16px 0;box-shadow:0 2px 12px #243b3208"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap"><strong style="font-size:15px">Your progress</strong><span style="font-size:13px;color:#65726a">Ticks save in this browser only &mdash; use <em>Copy status</em> to move them to another device</span></div><div style="height:10px;background:#e4e9e3;border-radius:6px;overflow:hidden;margin:11px 0 9px;display:flex"><span id="barRec" style="display:block;height:10px;background:#3e805a;width:0%"></span><span id="barOrd" style="display:block;height:10px;background:#9ec2a9;width:0%"></span></div><div id="progtext" style="font-size:14px;line-height:1.6"></div><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" id="btnCopy">Copy status</button><button type="button" id="btnHide">Hide received</button><button type="button" id="btnHideOrd">Hide ordered</button><button type="button" id="btnFoldAll">Collapse all</button><button type="button" id="btnClear">Clear all ticks</button><span id="copyMsg" style="font-size:13px;color:#3e805a;align-self:center"></span></div></div>
 <table class="sumtbl" style="width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;margin:18px 0">
 <tr><th align="left" style="padding:10px 12px;background:#243b32;color:#fff">Retailer</th><th align="right" style="padding:10px 12px;background:#243b32;color:#fff;white-space:nowrap">Items</th><th align="right" style="padding:10px 12px;background:#243b32;color:#fff">Subtotal</th><th align="left" style="padding:10px 12px;background:#243b32;color:#fff">Notes</th></tr>
@@ -1868,28 +1868,47 @@ tab, reading the page as it stands right now. <strong>Nothing here is a saved sn
     });
     return out;
   }
-  // A row is allowed off the buy side when its status says so.
+  // A row off the buy side is still a DIFFERENCE. The status only says
+  // whether it is a difference you chose, or one nobody has decided.
   var PARKED=/backup option|delivered|not buying|to review|superseded|replaced/i;
+  function why(st){
+    st=String(st||'');
+    if(/delivered/i.test(st)) return ['Delivered','already paid for and in the house'];
+    if(/not buying|to review/i.test(st)) return ['Comparison','kept to compare, not being ordered'];
+    if(/backup option/i.test(st)) return ['Backup','held in reserve'];
+    if(/superseded|replaced/i.test(st)) return ['Replaced','another row took its place'];
+    return ['','']; 
+  }
 
   function run(){
-    var rev=reviewRows(), buy=buyRows(), problems=[], notes=[];
+    var rev=reviewRows(), buy=buyRows(), problems=[], notes=[], diffs=[];
     var buyByLink={};
     buy.forEach(function(b){ (buyByLink[b.link]=buyByLink[b.link]||[]).push(b); });
 
-    // 1. review rows missing from the buy side without a reason
-    var parked=0;
+    // 1. EVERY row on the list but not on the retailer side is listed.
+    var chosen=0, undecided=0;
     rev.forEach(function(r){
       if(buyByLink[r.link]) return;
-      if(PARKED.test(r.status)){ parked++; return; }
-      problems.push({t:'On the list but NOT on the retailer side',
-        d:r.title+' &mdash; status reads "'+(r.status||'(blank)')+'", which is not a reason to leave it off.'});
+      var w=why(r.status);
+      var img=r.row.querySelector('img');
+      var rec={title:r.title, link:r.link, status:r.status||'(blank)',
+               kind:w[0], note:w[1], img:img?img.getAttribute('src'):''};
+      if(w[0]){ chosen++; rec.cls='chosen'; }
+      else { undecided++; rec.cls='undecided';
+             problems.push({t:'Off the retailer side with no reason given',
+               d:r.title+' &mdash; status reads "'+(r.status||'(blank)')+'"'}); }
+      diffs.push(rec);
     });
     // 2. buy rows with no product row behind them
     var revLinks={}; rev.forEach(function(r){revLinks[r.link]=1;});
     buy.forEach(function(b){
       if(!b.link){ problems.push({t:'Retailer row with no link',d:b.name}); return; }
-      if(!revLinks[b.link])
-        problems.push({t:'On the retailer side but NOT on the list',d:b.name+' &mdash; '+b.link});
+      if(!revLinks[b.link]){
+        problems.push({t:'On the retailer side but NOT on the list',d:b.name});
+        diffs.push({title:b.name,link:b.link,status:'on the retailer side only',
+                    kind:'Orphan',note:'no product row behind it',cls:'undecided',
+                    img:(b.row.querySelector('img')||{}).src||''});
+      }
     });
     // 3. duplicates
     Object.keys(buyByLink).forEach(function(k){
@@ -1898,7 +1917,6 @@ tab, reading the page as it stands right now. <strong>Nothing here is a saved sn
           d:buyByLink[k][0].name+' appears '+buyByLink[k].length+' times'});
     });
     // 4+5. subtotals
-    var per={}; buy.forEach(function(b){ per[b.ret]=(per[b.ret]||0)+b.amt; });
     var sumOfRet=0, shown={};
     document.querySelectorAll('#shopping-by-retailer tr.sumrow').forEach(function(tr){
       var ret=tr.getAttribute('data-ret-row');
@@ -1906,9 +1924,6 @@ tab, reading the page as it stands right now. <strong>Nothing here is a saved sn
       shown[ret]=v; sumOfRet+=v;
     });
     Object.keys(shown).forEach(function(ret){
-      var mine=0;
-      buy.forEach(function(b){ if(b.ret===ret){ var st=null; mine+=b.amt; } });
-      // compare against rows not yet ticked: the displayed figure is "still to buy"
       var unticked=0;
       buy.forEach(function(b){
         if(b.ret!==ret) return;
@@ -1925,7 +1940,7 @@ tab, reading the page as it stands right now. <strong>Nothing here is a saved sn
       var g=num(txt(gl));
       if(Math.abs(g-sumOfRet)>0.011)
         problems.push({t:'Grand total does not equal the retailer subtotals',
-          d:'total shows '+money(g)+', the 13 retailers add to '+money(sumOfRet)});
+          d:'total shows '+money(g)+', the retailers add to '+money(sumOfRet)});
       else notes.push('Grand total '+money(g)+' equals the sum of every retailer subtotal.');
     }
     // 6. headline count
@@ -1937,7 +1952,7 @@ tab, reading the page as it stands right now. <strong>Nothing here is a saved sn
           d:'headline says '+claimed+', '+buy.length+' rows are actually on the page'});
       else notes.push('Item count '+claimed+' matches the rows actually on the page.');
     }
-    // 7. picture + link on every buy row
+    // 7. picture + link
     var nopic=buy.filter(function(b){return !b.pic;});
     var nolink=buy.filter(function(b){return b.nlinks<2;});
     if(nopic.length) problems.push({t:'Retailer row with no picture',
@@ -1945,20 +1960,27 @@ tab, reading the page as it stands right now. <strong>Nothing here is a saved sn
     if(nolink.length) problems.push({t:'Picture is not clickable',
       d:nolink.map(function(b){return b.name;}).slice(0,6).join('; ')});
 
-    notes.push(rev.length+' rows on the list, '+buy.length+' on the retailer side, '
-      +parked+' deliberately parked (delivered, backup or comparison).');
+    notes.push(rev.length+' rows on the list, '+buy.length+' on the retailer side.');
+    window.__auditDiffs=diffs; window.__auditChosen=chosen; window.__auditUndecided=undecided;
 
     // ---- render ----
     var v=document.getElementById('auditVerdict'), b2=document.getElementById('auditBody');
     if(problems.length===0){
-      v.style.background='#eaf6ee'; v.style.border='1px solid #bfe3cc'; v.style.color='#13532c';
-      v.innerHTML='<div style="font-size:19px;font-weight:800">No discrepancies.</div>'+
-        '<div style="font-size:13.5px;margin-top:4px">Both sides agree on every check below.</div>';
+      var clean = diffs.length===0;
+      v.style.background = clean ? '#eaf6ee' : '#fdf4e3';
+      v.style.border = '1px solid ' + (clean ? '#bfe3cc' : '#e8d3a8');
+      v.style.color = clean ? '#13532c' : '#6b4408';
+      v.innerHTML='<div style="font-size:19px;font-weight:800">'+
+        (clean ? 'No differences.' : diffs.length+' difference'+(diffs.length===1?'':'s')+
+          ' - all of them by your choice.')+'</div>'+
+        '<div style="font-size:13.5px;margin-top:4px">'+
+        (clean ? 'Both sides hold exactly the same items.'
+               : 'Nothing is wrong - every one has a reason you gave. They are listed below.')+'</div>';
     } else {
       v.style.background='#fdecec'; v.style.border='1px solid #f0bcbc'; v.style.color='#8a1c1c';
       v.innerHTML='<div style="font-size:19px;font-weight:800">'+problems.length+
         ' discrepanc'+(problems.length===1?'y':'ies')+' found.</div>'+
-        '<div style="font-size:13.5px;margin-top:4px">Each one is listed below with what to do.</div>';
+        '<div style="font-size:13.5px;margin-top:4px">Plus '+diffs.length+' difference'+(diffs.length===1?'':'s')+' between the two sides, all listed below.</div>';
     }
     var html='';
     if(problems.length){
@@ -1979,7 +2001,36 @@ tab, reading the page as it stands right now. <strong>Nothing here is a saved sn
       html+='<tr><td style="padding:9px 12px;font-size:13.5px">&#10003; '+n+'</td></tr>';
     });
     html+='</table>';
-    b2.innerHTML=html;
+    // ---- THE DIFFERENCES TABLE: every row that is on one side only ----
+    var dh='';
+    if(diffs.length){
+      dh+='<table style="width:100%;border-collapse:collapse;background:#fff;'+
+        'border-radius:10px;overflow:hidden;margin-bottom:16px">'+
+        '<tr><th align="left" style="padding:9px 12px;background:#8a5a12!important;'+
+        'color:#fff!important" colspan="2">The '+diffs.length+' difference'+
+        (diffs.length===1?'':'s')+' between the two sides</th>'+
+        '<th align="left" style="padding:9px 12px;background:#8a5a12!important;'+
+        'color:#fff!important">Why</th>'+
+        '<th align="left" style="padding:9px 12px;background:#8a5a12!important;'+
+        'color:#fff!important">Status on the list</th></tr>';
+      diffs.forEach(function(d){
+        var dot = d.cls==='undecided'
+          ? '<span style="color:#8a1c1c;font-weight:800">needs a decision</span>'
+          : '<span style="color:#8a5a12;font-weight:700">'+d.kind+'</span>';
+        dh+='<tr>'+
+          '<td style="padding:7px 10px;width:54px">'+(d.img?'<img src="'+d.img+
+            '" style="width:42px;height:42px;object-fit:cover;border-radius:6px;'+
+            'border:1px solid #e3e5e9" alt="">':'')+'</td>'+
+          '<td style="padding:7px 10px;font-size:13px"><strong>'+d.title+'</strong><br>'+
+            '<a href="'+d.link+'" target="_blank" rel="noopener" '+
+            'style="font-size:11.5px;color:#1a5fb4">View listing &rarr;</a></td>'+
+          '<td style="padding:7px 10px;font-size:12.5px">'+dot+
+            (d.note?'<br><span style="color:#6b7078">'+d.note+'</span>':'')+'</td>'+
+          '<td style="padding:7px 10px;font-size:12px;color:#4a5560">'+d.status+'</td></tr>';
+      });
+      dh+='</table>';
+    }
+    b2.innerHTML=dh+html;
     document.getElementById('auditWhen').textContent=new Date().toLocaleString();
   }
   window.__runAudit=run;
