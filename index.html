@@ -7651,7 +7651,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-15 12:07</span>
+    <span id="buildStamp">build 2026-12-15 21:35</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -39372,7 +39372,18 @@ body[data-habits-left="1"] #habitsLeft {
     }
     /* CARD 160: the Calendar tab shows exactly what the gear's "Calendar view" row showed - that row set
        data-bb="day" and redrew; data-bb is set above, so redraw here. */
+    /* CARD 163, operator 2026-12-15: "At and make it live". The phone's Calendar tab opens the day the way the
+       computer already does: the time now on screen, but never past the first task of the day (their rule of
+       29 Oct, m132 targetTop). Live 12:07 opened every tap at 12 AM: m132 remembers each calendar's scroll so a
+       REPAINT keeps your place, and it had remembered 0 for the calendar while it was hidden behind Plan (no
+       height, nothing to scroll). A tap on Calendar is an arrival, not a repaint - forget, redraw, then open with
+       the computer's own helper. Phone only: the same 700px test as the bar that holds the tab.
+       tests/check_phone_calendar_opens_c163.py */
+    var arrive163 = false;
+    try { arrive163 = id === 'day' && !!window.__gridForgetScroll && window.matchMedia('(max-width: 700px)').matches; } catch (e) { }
+    if (arrive163) window.__gridForgetScroll();
     if (id === 'day' && window.renderAll) { try { window.renderAll(); } catch (e) { } }
+    if (arrive163 && window.scrollGridToNow) { try { window.scrollGridToNow(); } catch (e) { } }
     if (id === 'plan') {
       /* CARD 5, 2026-09-21 - operator: "when I press plan after setting it doesn't
          show me the priority tree".
@@ -41249,11 +41260,26 @@ body[data-fb="on"] .fb-band { display: block; }
   }
   window.__fbMoveSessionDay = moveSessionDay;
 
+  /* ===================================================================== CARD 164
+     2026-12-15, operator, with a screenshot of the Week view: "the tasks that are within the focus session,
+     when I move it up and down, it gets removed from it."
+     MEASURED on live 12:07: the times WERE saved with the session every time - the calendar just never drew
+     them there. save() leaves the redraw to the store, and the store's listener holds the ORIGINAL renderAll
+     (Store.onChange(window.renderAll), ~11341), which has no Week view: renderWeek is added by a later
+     wrapper. paint() redraws the bands only. So the Week view kept the tasks where they were until a refresh,
+     and the Day view showed them outside the session for about a second. Once a session's hours change,
+     everything is redrawn at once - what the move-to-another-day path (card 159) and the click-away cancel
+     already do. tests/check_focus_redraw_c164.py */
+  function redrawAll() {
+    paint();
+    if (window.renderAll) { try { window.renderAll(); } catch (e) { } }
+  }
+
   function askAfterDrag(bl, was, now, iso) {
     if (!was || (was.from === now.from && was.to === now.to)) { save(); return; }
     /* card 157: who goes with it, worked out before anything is split or saved */
     var plan = carryPlan(bl, iso || window.selectedDate, was, now);
-    if (bl.date) { carryApply(plan, false); save(); return; }   /* already a one-off */
+    if (bl.date) { carryApply(plan, false); save(); redrawAll(); return; }   /* already a one-off; card 164: drawn there now */
     /* The day must be captured from the band the pointer actually went down on -
        liveBand() re-queries and returns the FIRST band with this id, which on the
        weekly view is a different day. Measured: dragged 13 Sep, liveBand found the
@@ -41273,7 +41299,7 @@ body[data-fb="on"] .fb-band { display: block; }
         target.from = now.from; target.to = now.to;    /* this one day did */
       }
       carryApply(plan, target === bl);                 /* card 157: its tasks go with it */
-      save(); paint();
+      save(); redrawAll();                             /* card 164: and are drawn there at once */
     });
   }
 
@@ -42300,6 +42326,11 @@ body[data-fb="on"] .fb-band { display: block; }
            Right - the question was only ever wired to the editor's time spinner. Dragging
            a session wrote straight through. Ask here, once the drag is finished. */
         askAfterDrag(bl, was, { from: bl.from, to: bl.to }, dayIso);
+        /* CARD 164: a weekly session asks "Just <day> / Every week" before anything is written, so nothing
+           redraws while it asks - and the chips were put back above. Keep the session's tasks drawn where the
+           drag put them, inside it, for as long as the question is open. The answer (redrawAll) and a click
+           away (__fbScopeCancel -> renderAll) both redraw every chip from the data, replacing these. */
+        if (document.querySelector('.fb-scope[data-fb-scope="' + bl.id + '"]')) carryShow();
       }
       function cancel() {   /* card 158: the browser took the gesture (touch scroll) */
         document.removeEventListener('pointermove', move);
@@ -42857,7 +42888,7 @@ body[data-fb="on"] .fb-band { display: block; }
         if (v === bl[key]) { return; }
         var cPlan = carryPlan(bl, dIso, { from: bl.from, to: bl.to }, trial); /* card 157 */
         askScope(bl, dIso, pop, function (target) {
-          target[key] = v; carryApply(cPlan, target === bl); save(); paint();
+          target[key] = v; carryApply(cPlan, target === bl); save(); redrawAll();   /* card 164 */
           /* the editor is now pointed at the copy, so further edits in this
              panel keep going to the one day the operator chose */
           if (target !== bl) { closeEditor(); openEditor(target, null, null); }
