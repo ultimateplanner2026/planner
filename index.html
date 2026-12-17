@@ -176,21 +176,23 @@ window.__settleThenIdle = function (fn, idleMs) {
   /* CARD 166: the iPhone Home Screen app - and only it - gets <html data-ios-app="1">. navigator.standalone is
      WebKit's own flag: true in a Home Screen app, false in a Safari tab, undefined everywhere else (Android,
      the computer). Every layout rule card 166 adds is scoped to :root[data-ios-app], so no other surface can
-     change. --app-h is the real screen height: without black-translucent, iOS 26 counts the clock bar into
-     100vh (WebKit bug 316008) and the page would run 62 px past the bottom of the screen. */
+     change. */
   (function () {
     try {
       if (window.navigator.standalone !== true) return;
       var root = document.documentElement;
       root.setAttribute('data-ios-app', '1');
-      var put = function () {
-        try { if (window.innerHeight > 200) root.style.setProperty('--app-h', window.innerHeight + 'px'); } catch (e) {}
-      };
-      put();
-      window.addEventListener('resize', put);
-      window.addEventListener('pageshow', put);
-      window.addEventListener('orientationchange', function () { setTimeout(put, 300); });
-      [250, 1000, 3000].forEach(function (ms) { setTimeout(put, ms); });
+      /* one solid strip behind the clock, in the planner's own colour. WebKit hides its top blur when an opaque
+         fixed box covers the top centre of the screen (fixedContainerEdges / _shouldHideTopScrollPocket); on an icon
+         added before this build that box is the clock band itself (env(safe-area-inset-top) tall), and it covers
+         only the empty space the shell already pads. On a re-added icon the band is 0 px and does nothing. */
+      document.addEventListener('DOMContentLoaded', function () {
+        if (document.getElementById('iosClockBand')) return;
+        var d = document.createElement('div');
+        d.id = 'iosClockBand';
+        d.setAttribute('aria-hidden', 'true');
+        document.body.appendChild(d);
+      });
     } catch (e) {}
   })();
   </script>
@@ -3573,22 +3575,28 @@ main#main {
                                      starts below the clock (the blur fades out by ~105 until re-added)
      icon added again             -> solid clock bar: inset 0, nothing to pad, every tab sharp
    The shell OWNS the top inset now, one place instead of one rule per tab; Plan's toolbar keeps only its
-   10 px. Heights come from min(100dvh, the measured screen) because 100vh counts the clock bar there
-   (WebKit 316008: it ran the page 62 px past the bottom, under the tab bar). */
+   10 px. Heights: min(100lvh, 100dvh + the inset). Re-added icon: 100vh/100lvh count the clock bar (WebKit
+   316008, the page would run 62 px past the bottom) while 100dvh is right. Icon added before: 100dvh and
+   innerHeight can start 62 px SHORT at a cold launch while 100lvh is right - the formula takes whichever is
+   true. Never innerHeight: in a Home Screen app it can shrink to the keyboard and squeeze the whole app. */
 @media (max-width: 700px) {
   /* env() is written out in every rule rather than kept in a custom property: older WebKit dropped
      env() carried through var(). */
+  :root[data-ios-app] #iosClockBand {
+    display: block; position: fixed; left: 0; right: 0; top: 0;
+    height: env(safe-area-inset-top, 0px); background-color: #16181c; z-index: 2147483000;
+  }
   :root[data-ios-app] body {
-    height: min(100dvh, var(--app-h, 100dvh)) !important;
+    height: min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) !important;
     padding-top: env(safe-area-inset-top, 0px) !important;
   }
   :root[data-ios-app] #main {
-    height: calc(min(100dvh, var(--app-h, 100dvh)) - env(safe-area-inset-top, 0px) - var(--chrome-top, 0px)) !important;
+    height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - var(--chrome-top, 0px)) !important;
   }
   :root[data-ios-app] body[data-bb="settings"] aside#treePane,
   :root[data-ios-app] body[data-habits-left="1"] aside#treePane {
-    height: calc(min(100dvh, var(--app-h, 100dvh)) - env(safe-area-inset-top, 0px)) !important;
-    max-height: calc(min(100dvh, var(--app-h, 100dvh)) - env(safe-area-inset-top, 0px)) !important;
+    height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px)) !important;
+    max-height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px)) !important;
   }
   /* Plan's toolbar added the inset itself (card 97: 22 px + inset, card 99 on Plan: 10 px + inset).
      The shell pads it now, so each keeps only its own base. */
@@ -3597,7 +3605,7 @@ main#main {
   /* the build line: the Calendar tab keeps the room, the Setting header shows it */
   :root[data-ios-app] body[data-bb="day"] #calTopbar { display: none !important; }
   :root[data-ios-app] #modalHost .modal {
-    max-height: calc(min(100dvh, var(--app-h, 100dvh)) - env(safe-area-inset-top, 0px) - 150px) !important;
+    max-height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - 150px) !important;
   }
   /* windows (the task editor, Create an alarm, confirms) centre in a full-screen backdrop that kept 20 px at
      the top and knew nothing of the clock: the editor's title sat at 21 px, under it (measured on live). */
@@ -3618,6 +3626,7 @@ main#main {
   :root[data-ios-app] #settingsPane .sp-head .sp-build + .pill { margin-left: 10px; }
 }
 #settingsPane .sp-head .sp-build { display: none; }
+#iosClockBand { display: none; }
 
 /* ---------- phone: top bar must not cut its own buttons off ----------
    Measured at 390px: the top bar was fixed at 48px with nowrap, so the next-date
@@ -7742,7 +7751,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-17 18:05</span>
+    <span id="buildStamp">build 2026-12-17 18:26</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
