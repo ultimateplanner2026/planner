@@ -232,12 +232,40 @@ window.__settleThenIdle = function (fn, idleMs) {
   <meta http-equiv="Expires" content="0">
   <title>Planner</title>
 
-  <!-- Home-screen install, iPhone. These four tags are what actually make
+  <!-- Home-screen install, iPhone. These tags are what actually make
        "Add to Home Screen" open fullscreen instead of inside Safari. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- CARD 166, 2026-12-17: NO apple-mobile-web-app-status-bar-style, deliberately.
+       "black-translucent" drew the page UNDER the iPhone's clock bar, and since iOS 26.1 the iPhone lays
+       its own blur over the top ~105 px of such a Home Screen app (WebKit bugs 317153 / 301994; a page
+       cannot switch it off). It covered the top row of every phone tab. Without the tag the iPhone draws a
+       solid clock bar in the page's colour and the page starts below it - WebKit's own advice.
+       iOS reads this ONLY when the icon is added: an icon added earlier keeps the old style until it is
+       deleted and added again. Do not put the tag back. -->
   <meta name="apple-mobile-web-app-title" content="Planner">
   <meta name="theme-color" content="#14161a">
+  <script>
+  /* CARD 166: the iPhone Home Screen app - and only it - gets <html data-ios-app="1">. navigator.standalone is
+     WebKit's own flag: true in a Home Screen app, false in a Safari tab, undefined everywhere else (Android,
+     the computer). Every layout rule card 166 adds is scoped to :root[data-ios-app], so no other surface can
+     change. --app-h is the real screen height: without black-translucent, iOS 26 counts the clock bar into
+     100vh (WebKit bug 316008) and the page would run 62 px past the bottom of the screen. */
+  (function () {
+    try {
+      if (window.navigator.standalone !== true) return;
+      var root = document.documentElement;
+      root.setAttribute('data-ios-app', '1');
+      var put = function () {
+        try { if (window.innerHeight > 200) root.style.setProperty('--app-h', window.innerHeight + 'px'); } catch (e) {}
+      };
+      put();
+      window.addEventListener('resize', put);
+      window.addEventListener('pageshow', put);
+      window.addEventListener('orientationchange', function () { setTimeout(put, 300); });
+      [250, 1000, 3000].forEach(function (ms) { setTimeout(put, ms); });
+    } catch (e) {}
+  })();
+  </script>
   <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAABiklEQVR42u3asQnAIBBAUYcIFhks02VNJZ0OoCCxMZIHv73meN1dOOIpdQtWIDgEh+AQHIJDcAgOwSE4BIcEh+AQHIJDcAgOwSE4BIfgkOAQHIJDcAgOwSE4BIfgEBwSHIJDcAgOwSE4BIfgEByCQ3BIcAgOwSE4BIfgEByCQ3AIjldddxnWTqX8aCI4BIfggAMOOOCAAw444IADDjjggAMOOOCAQ7vjkMOb4JDgEByCQ3AIDsEhOASH4BAcEhyCQ3AIDsEhOASH4PCc7MEYDjjggAMOOOCAAw444IADDjjggAMOOOCAAw444JDDmwSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA7BITgEh+BY3z+fk+GAAw444IADDjjggAMOOOCAAw444IADDjjggAMOOOTwJjgEh+AQHLYgOASH4BAcgkNwCA7BITgEhwSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA7BITgEh+AQHILDCgSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA59qgqNwmxOXaCNcwAAAABJRU5ErkJggg==">
   <link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAABiklEQVR42u3asQnAIBBAUYcIFhks02VNJZ0OoCCxMZIHv73meN1dOOIpdQtWIDgEh+AQHIJDcAgOwSE4BIcEh+AQHIJDcAgOwSE4BIfgkOAQHIJDcAgOwSE4BIfgEBwSHIJDcAgOwSE4BIfgEByCQ3BIcAgOwSE4BIfgEByCQ3AIjldddxnWTqX8aCI4BIfggAMOOOCAAw444IADDjjggAMOOOCAQ7vjkMOb4JDgEByCQ3AIDsEhOASH4BAcEhyCQ3AIDsEhOASH4PCc7MEYDjjggAMOOOCAAw444IADDjjggAMOOOCAAw444JDDmwSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA7BITgEh+BY3z+fk+GAAw444IADDjjggAMOOOCAAw444IADDjjggAMOOOTwJjgEh+AQHLYgOASH4BAcgkNwCA7BITgEhwSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA7BITgEh+AQHILDCgSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA59qgqNwmxOXaCNcwAAAABJRU5ErkJggg==">
   <!-- Deliberately NO <link rel="manifest">. iOS ignores the web manifest for
@@ -3599,6 +3627,69 @@ header#topbar {
 main#main {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* ===================================================================== CARD 166
+   Operator 2026-12-17, two iPhone screenshots with the top rows circled: "The calendar too is getting
+   closed on the top, same thing with the alarms. Same thing with the setting. You have to make them
+   better view. It's the iPhone html downloaded on the home".
+
+   MEASURED at their iPhone, 440 x 956 (render and screenshot agree: Alarms' buttons 47-84, "Create an
+   alarm" 106-143): every tab began inside the top ~105 px, which black-translucent left under the clock
+   and iOS 26.1+ blurs. Calendar's date row 47-91 (its build strip 0-47 under the battery), Alarms 10-96,
+   Habits 15-46, Setting's header 0-42; only Plan's toolbar added the inset (cards 97 / 99), and its
+   search row 72-102 still sat in the blur.
+
+   The status-bar tag is gone (see <head>). These rules make the layout right in BOTH states of the
+   Home Screen app, and ONLY there (:root[data-ios-app]):
+     icon added before this build -> still black-translucent: inset 62, the shell pads it, every tab
+                                     starts below the clock (the blur fades out by ~105 until re-added)
+     icon added again             -> solid clock bar: inset 0, nothing to pad, every tab sharp
+   The shell OWNS the top inset now, one place instead of one rule per tab; Plan's toolbar keeps only its
+   10 px. Heights come from min(100dvh, the measured screen) because 100vh counts the clock bar there
+   (WebKit 316008: it ran the page 62 px past the bottom, under the tab bar). */
+@media (max-width: 700px) {
+  /* env() is written out in every rule rather than kept in a custom property: older WebKit dropped
+     env() carried through var(). */
+  :root[data-ios-app] body {
+    height: min(100dvh, var(--app-h, 100dvh)) !important;
+    padding-top: env(safe-area-inset-top, 0px) !important;
+  }
+  :root[data-ios-app] #main {
+    height: calc(min(100dvh, var(--app-h, 100dvh)) - env(safe-area-inset-top, 0px) - var(--chrome-top, 0px)) !important;
+  }
+  :root[data-ios-app] body[data-bb="settings"] aside#treePane,
+  :root[data-ios-app] body[data-habits-left="1"] aside#treePane {
+    height: calc(min(100dvh, var(--app-h, 100dvh)) - env(safe-area-inset-top, 0px)) !important;
+    max-height: calc(min(100dvh, var(--app-h, 100dvh)) - env(safe-area-inset-top, 0px)) !important;
+  }
+  /* Plan's toolbar added the inset itself (card 97: 22 px + inset, card 99 on Plan: 10 px + inset).
+     The shell pads it now, so each keeps only its own base. */
+  :root[data-ios-app] aside#treePane > .tree-toolbar { padding-top: 22px !important; }
+  :root[data-ios-app] body[data-bb="plan"] aside#treePane > .tree-toolbar { padding-top: 10px !important; }
+  /* the build line: the Calendar tab keeps the room, the Setting header shows it */
+  :root[data-ios-app] body[data-bb="day"] #calTopbar { display: none !important; }
+  :root[data-ios-app] #modalHost .modal {
+    max-height: calc(min(100dvh, var(--app-h, 100dvh)) - env(safe-area-inset-top, 0px) - 150px) !important;
+  }
+  /* windows (the task editor, Create an alarm, confirms) centre in a full-screen backdrop that kept 20 px at
+     the top and knew nothing of the clock: the editor's title sat at 21 px, under it (measured on live). */
+  :root[data-ios-app] #modalHost .modal-backdrop {
+    padding-top: calc(20px + env(safe-area-inset-top, 0px)) !important;
+  }
+  /* The Setting window's list never left room for the tab bar (74 px + the home-indicator inset) - its last
+     row only cleared the bar because the screen was tall. With the clock bar taking 62 px of real screen it
+     would sit 8 px under the bar (measured: Sign out bottom 795, bar top 787 at 440 x 894). Room to scroll
+     the last row clear. */
+  :root[data-ios-app] #settingsPane .sp-body {
+    padding-bottom: calc(14px + 74px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  :root[data-ios-app] #settingsPane .sp-head .sp-build {
+    display: inline; margin-left: auto; font-size: 9.5px; line-height: 1.25;
+    color: var(--text-dim, #9aa1ab); opacity: .75; font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  :root[data-ios-app] #settingsPane .sp-head .sp-build + .pill { margin-left: 10px; }
+}
+#settingsPane .sp-head .sp-build { display: none; }
 
 /* ---------- phone: top bar must not cut its own buttons off ----------
    Measured at 390px: the top bar was fixed at 48px with nowrap, so the next-date
@@ -7723,7 +7814,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-15 21:35 TEST</span>
+    <span id="buildStamp">build 2026-12-17 18:05 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -50231,13 +50322,17 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     ttl.textContent = 'Settings';
     var pill = document.createElement('span');
     pill.className = 'pill';
-    head.appendChild(ttl); head.appendChild(pill);
+    /* CARD 166: a read-only copy of the build line (#buildStamp stays its one owner); CSS shows it only in
+       the iPhone Home Screen app, where the Calendar tab no longer carries the strip. */
+    var bl = document.createElement('span');
+    bl.className = 'sp-build';
+    head.appendChild(ttl); head.appendChild(bl); head.appendChild(pill);
 
     var body = document.createElement('div');
     body.className = 'sp-body';
     pane.appendChild(head); pane.appendChild(body);
     host.appendChild(pane);
-    pane.__pill = pill; pane.__body = body;
+    pane.__pill = pill; pane.__body = body; pane.__build = bl;
     return pane;
   }
 
@@ -50287,6 +50382,10 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     var sp = document.getElementById('syncPill');
     pill.textContent = sp ? ((sp.textContent || '').trim() || 'Sync off') : 'Sync off';
     pill.setAttribute('data-state', sp ? (sp.getAttribute('data-state') || 'local') : 'local');
+    if (pane.__build) {
+      var bs = document.getElementById('buildStamp');
+      pane.__build.textContent = bs ? (bs.textContent || '').trim() : '';
+    }
 
     var saved = 0;
     try {
