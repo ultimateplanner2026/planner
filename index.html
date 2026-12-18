@@ -3582,21 +3582,32 @@ main#main {
 @media (max-width: 700px) {
   /* env() is written out in every rule rather than kept in a custom property: older WebKit dropped
      env() carried through var(). */
+  /* ===================================================================== CARD 167
+     Operator 2026-12-17 on build 18:26: "It still needs to be a little bit lower ... I have words that are
+     fading in ... whenever you click the bar stuff for example the alarms plan calendar, etc. all of them.
+     Fix the setting to be a little bit lower to fix that and test it."
+     The iPhone's own fade runs past the clock: in their screenshots the blur covers the top ~105 px of the
+     screen (Alarms' buttons at 47-84 blurred, "Create an alarm" at 106-143 sharp); on a re-added icon it is
+     reported about 40 pt below the solid bar. 18:26 started the tabs 7-15 px under the clock edge - inside
+     it. One gap, owned here, between the clock and every tab and window: 44 px, so the first rows begin at
+     106+ on the icon they have and 44+ under the bar on a re-added one. The gap is the planner's own colour
+     and the clock band covers it too, so the fade lands on empty space. */
+  :root[data-ios-app] { --ios-fade: 44px; }
   :root[data-ios-app] #iosClockBand {
     display: block; position: fixed; left: 0; right: 0; top: 0;
-    height: env(safe-area-inset-top, 0px); background-color: #16181c; z-index: 2147483000;
+    height: calc(env(safe-area-inset-top, 0px) + var(--ios-fade, 44px)); background-color: #16181c; z-index: 2147483000;
   }
   :root[data-ios-app] body {
     height: min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) !important;
-    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-top: calc(env(safe-area-inset-top, 0px) + var(--ios-fade, 44px)) !important;
   }
   :root[data-ios-app] #main {
-    height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - var(--chrome-top, 0px)) !important;
+    height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px) - var(--chrome-top, 0px)) !important;
   }
   :root[data-ios-app] body[data-bb="settings"] aside#treePane,
   :root[data-ios-app] body[data-habits-left="1"] aside#treePane {
-    height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px)) !important;
-    max-height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px)) !important;
+    height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px)) !important;
+    max-height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px)) !important;
   }
   /* Plan's toolbar added the inset itself (card 97: 22 px + inset, card 99 on Plan: 10 px + inset).
      The shell pads it now, so each keeps only its own base. */
@@ -3605,12 +3616,12 @@ main#main {
   /* the build line: the Calendar tab keeps the room, the Setting header shows it */
   :root[data-ios-app] body[data-bb="day"] #calTopbar { display: none !important; }
   :root[data-ios-app] #modalHost .modal {
-    max-height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - 150px) !important;
+    max-height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px) - 150px) !important;
   }
   /* windows (the task editor, Create an alarm, confirms) centre in a full-screen backdrop that kept 20 px at
      the top and knew nothing of the clock: the editor's title sat at 21 px, under it (measured on live). */
   :root[data-ios-app] #modalHost .modal-backdrop {
-    padding-top: calc(20px + env(safe-area-inset-top, 0px)) !important;
+    padding-top: calc(20px + env(safe-area-inset-top, 0px) + var(--ios-fade, 44px)) !important;
   }
   /* The Setting window's list never left room for the tab bar (74 px + the home-indicator inset) - its last
      row only cleared the bar because the screen was tall. With the clock bar taking 62 px of real screen it
@@ -7751,7 +7762,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-17 18:26</span>
+    <span id="buildStamp">build 2026-12-17 20:18</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
