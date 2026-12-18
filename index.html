@@ -7762,7 +7762,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-17 20:18</span>
+    <span id="buildStamp">build 2026-12-17 23:02</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -42349,12 +42349,20 @@ body[data-fb="on"] .fb-band { display: block; }
         if (bb) { bb.style.transform = dxCol ? 'translateX(' + dxCol + 'px)' : ''; bb.style.zIndex = dxCol ? '4' : '';   /* under its tasks (5), as at rest */ }
         if (startCol) { if (dxCol) startCol.classList.add('fb-xdrag'); else startCol.classList.remove('fb-xdrag'); }
       }
+      /* CARD 168, operator 2026-12-17: "the focus session, when I move it to a different location it flickers
+         fix it. mainly when going to the next day". This used to ask elementsFromPoint() for the column under
+         the pointer - and once the session is carried over the next day, the topmost thing there is the session
+         ITSELF, which still lives in the start column. So every second move read "same day" and put it back:
+         measured on 20:18, drawn Thu/Fri/Thu/Fri on every move (20 jumps in 0.65 s), and a drop let go over Fri
+         landed on Thu whenever the count of small moves came out even. The day is now the column whose own
+         left..right span holds the pointer - a column's box never moves with what is carried out of it.
+         tests/check_focus_xday_c168.py */
       function dayUnder(ev) {
-        if (!inWeek || !document.elementsFromPoint) return;
-        var els = document.elementsFromPoint(ev.clientX, ev.clientY), k, col = null;
-        for (k = 0; k < els.length; k++) {
-          var c2 = els[k].closest ? els[k].closest('#weekGrid .tgcol') : null;
-          if (c2 && c2.getBoundingClientRect().height > 0) { col = c2; break; }
+        if (!inWeek) return;
+        var cs = document.querySelectorAll('#weekGrid .tgcol'), k, col = null;
+        for (k = 0; k < cs.length; k++) {
+          var cr = cs[k].getBoundingClientRect();
+          if (cr.height > 0 && cr.width > 0 && ev.clientX >= cr.left && ev.clientX < cr.right) { col = cs[k]; break; }
         }
         if (!col) return;
         var iso2 = col.getAttribute('data-iso') || (col.dataset && col.dataset.iso);
@@ -42377,7 +42385,11 @@ body[data-fb="on"] .fb-band { display: block; }
         if (trial.from === bl.from) return;
         if (toIso) {                       /* card 159: on another day only the hours move here */
           bl.from = trial.from; bl.to = trial.to;
-          paint(); carryShow();
+          paint();
+          /* card 168: paint() made a fresh band - keep the "being dragged" look (closed hand) on the one carried */
+          var bx = startCol ? startCol.querySelector('.fb-band[data-fb="' + bl.id + '"]') : null;
+          if (bx) bx.className += ' fb-dragging';
+          carryShow();
           return;
         }
         var list = store() || [], i;
