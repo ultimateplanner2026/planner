@@ -7834,7 +7834,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-19 13:30 TEST</span>
+    <span id="buildStamp">build 2026-12-19 14:53 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -41505,7 +41505,16 @@ body[data-fb="on"] .fb-band { display: block; }
     return !!(bl && bl.snooze && window.todayISO && iso === window.todayISO() &&
               window.__snoozeActive && window.__snoozeActive(bl));
   }
+  /* card 174: the session as the planner holds it NOW. A box (and a menu opened from it) keeps the object it was drawn
+     with; when a newer copy of the planner arrives (the other device, undo, restore) that object is no longer the one
+     kept, and a snooze written onto it was lost - the box stayed while its tasks went. Look it up by id when acting. */
+  function liveSession(bl) {
+    var list = store() || [], i;
+    for (i = 0; bl && i < list.length; i++) if (list[i] && list[i].id === bl.id) return list[i];
+    return bl;
+  }
   function snoozeSession(bl, iso, hhmm) {
+    bl = liveSession(bl);
     if (!bl || !hhmm) return;
     var mem = carryMembers(bl, iso, { from: bl.from, to: bl.to }), i;
     for (i = 0; i < mem.length; i++) {
@@ -41517,6 +41526,7 @@ body[data-fb="on"] .fb-band { display: block; }
     save(); redrawAll();
   }
   function rescheduleSession(bl, iso, toIso, anchor) {
+    bl = liveSession(bl);                    /* card 174 */
     if (!bl || !iso || !toIso || toIso === iso) return;
     var was = { from: bl.from, to: bl.to };
     var clash = moveSessionDay(bl, iso, toIso, was, was, null, null, true);   /* keepDone is 8th since card 169 */
