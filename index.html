@@ -7762,7 +7762,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-19 11:16</span>
+    <span id="buildStamp">build 2026-12-19 11:57</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -14401,10 +14401,12 @@ function surfaceArrivals() {
   var MONTHS = ['January','February','March','April','May','June','July',
                 'August','September','October','November','December'];
 
-  window.pickDateFor = function (id) {
-    var f = window.findNode(id);
-    if (!f || !f.node) return;
-    var node = f.node;
+  window.pickDateFor = function (id, onPick) {
+    /* card 172: pickDateFor(selectedIso, function (iso) {...}) - the same month, for something that is not a task
+       (a focus session). With onPick, `id` is the day it is on now and nothing is written here. */
+    var f = onPick ? null : window.findNode(id);
+    if (!onPick && (!f || !f.node)) return;
+    var node = f ? f.node : { date: id || null };
     var cursor = node.date ? window.parseISO(node.date) : new Date();
     cursor = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
     var host = document.createElement('div');
@@ -14438,6 +14440,12 @@ function surfaceArrivals() {
           b.addEventListener('click', function (e) {
             e.stopPropagation();
             var dd = new Date(); dd.setDate(dd.getDate() + offset);
+            if (onPick) {                                   /* card 172 */
+              if (close) close();
+              if (host && host.parentNode) host.parentNode.removeChild(host);
+              onPick(window.isoOf(dd));
+              return;
+            }
             var f2 = window.findNode(id);
             if (!f2 || !f2.node) return;
             f2.node.date = window.isoOf(dd);
@@ -14494,6 +14502,12 @@ function surfaceArrivals() {
         (function (iso) {
           btn.addEventListener('click', function (e) {
             e.stopPropagation();
+            if (onPick) {                                   /* card 172 */
+              if (close) close();
+              if (host && host.parentNode) host.parentNode.removeChild(host);
+              onPick(iso);
+              return;
+            }
             var f2 = window.findNode(id);
             if (!f2 || !f2.node) return;
             var n = f2.node;
@@ -15953,14 +15967,18 @@ function surfaceArrivals() {
      level. In the calendar they are meaningless (a block has no siblings to indent
      under) and the operator asked for them to go. The tree keeps them; the calendar
      does not. One menu, one code path, told where it was opened from. */
-  function openMenu(id, x, y, fromTree) {
+  /* card 172: `sess` = a focus session's own Reschedule / Snooze actions ({today, tomorrow, pick, snooze}). The menu is
+     then just those two lines, built by the same code below as a task's. */
+  function openMenu(id, x, y, fromTree, sess) {
     closeMenus();
     var menu = document.createElement('div');
     menu.className = 'actmenu';
     menu.style.position = 'absolute';
     menu.style.left = Math.round(x) + 'px';
     menu.style.top = Math.round(y) + 'px';
-    var items = actions(id);
+    var items = sess ? [{ reschedule: true, today: { run: sess.today }, tomorrow: { run: sess.tomorrow },
+                          open: { run: sess.pick } }, { snooze: true }]
+                     : actions(id);
     /* 2026-10-11: the Skip entry returns null for an ordinary task, so the list can
        hold a hole. Drop any empty slot before anything reads it. */
     items = items.filter(function (it) { return !!it; });
@@ -16085,7 +16103,7 @@ function surfaceArrivals() {
             b.addEventListener('click', function (e) {
               e.stopPropagation();
               closeMenus();
-              window.__snoozeSet(id, c[1]);
+              if (sess) sess.snooze(c[1]); else window.__snoozeSet(id, c[1]);   /* card 172 */
               if (window.renderAll) window.renderAll();
             });
             chips.appendChild(b);
@@ -16134,7 +16152,7 @@ function surfaceArrivals() {
               e.stopPropagation();
               if (!tin.value) return;
               closeMenus();
-              window.__snoozeSet(id, tin.value);
+              if (sess) sess.snooze(tin.value); else window.__snoozeSet(id, tin.value);   /* card 172 */
               if (window.renderAll) window.renderAll();
             });
             pan.appendChild(h); pan.appendChild(sb); pan.appendChild(row);
@@ -16188,6 +16206,11 @@ function surfaceArrivals() {
     if (r.bottom > window.innerHeight) menu.style.top = Math.round(y - r.height) + 'px';
     if (r.right > window.innerWidth) menu.style.left = Math.round(window.innerWidth - r.width - 8) + 'px';
   }
+  /* card 172: a focus session's menu (Reschedule + Snooze) - opened by the button on its FOCUS strip */
+  window.__openSessionMenu = function (sess, x, y) {
+    window.plannerMenuDate = null;
+    return openMenu(null, x, y, false, sess);
+  };
   /* every caller of this is a tree row - the calendar calls openMenu directly */
   window.__openActMenu = function (id, x, y) {
     /* BOARD 27 CARD 9 - the tree has no day of its own, so clear any date left
@@ -40569,6 +40592,8 @@ body[data-fb="on"] .fb-band { display: block; }
 .fb-band .fb-grip:before { content: ""; position: absolute; left: 50%; top: 4px; width: 34px;
   height: 2px; margin-left: -17px; border-radius: 2px; background: currentColor; opacity: 0; }
 .fb-band:hover .fb-grip:before { opacity: .55; }
+/* card 172: the session's three dots - the task's .actbtn, shown when the session is hovered, as a task's is */
+.fb-band:hover .fb-strip .fb-dots, .fb-band .fb-strip .fb-dots:focus-visible { opacity: 1; }
 /* card 170, operator 2026-12-18: "I want something on the bottom of it, to show visible that it's the end of it" -
    option A ("make A live", replacing option C's 2 px line): a bar like the top FOCUS strip - the same colour (set in
    paint()), half its height, no words - inside the band's 3 px gap. No pointer events: the bottom grip under it still
@@ -41320,7 +41345,7 @@ body[data-fb="on"] .fb-band { display: block; }
   function dayDiff(a, b) {
     return Math.round((window.parseISO(b) - window.parseISO(a)) / 86400000);
   }
-  function moveSessionDay(bl, fromIso, toIso, was, now) {
+  function moveSessionDay(bl, fromIso, toIso, was, now, keepDone) {   /* keepDone: card 172 Reschedule */
     var list = store() || [], i;
     for (i = 0; i < list.length; i++) {
       var o = list[i];
@@ -41350,6 +41375,7 @@ body[data-fb="on"] .fb-band { display: block; }
     }
     for (i = 0; i < mem.length; i++) {
       var it = mem[i], n = it.n, m = map(it.start);
+      if (keepDone && n && n.done) continue;              /* card 172: "if a task ... is done, then its done" */
       var own = n.time;                                   /* card 159b: the day's own time counts */
       if (!own && it.rep && window.__occurrenceFor) { var ocf = window.__occurrenceFor(n, fromIso); if (ocf && ocf.time) own = ocf.time; }
       var t = (m === it.start && !own) ? null : fromMin(m);
@@ -41376,6 +41402,50 @@ body[data-fb="on"] .fb-band { display: block; }
     return null;
   }
   window.__fbMoveSessionDay = moveSessionDay;
+
+  /* ===================================================================== CARD 172
+     2026-12-19, operator: the three dots tasks have, on a focus session, with only Snooze and Reschedule - "same
+     exact things and features like the others", and "any tasks in the focus session would abide by whats on the
+     overall session setting". */
+  function sessionSnoozed(bl, iso) {        /* asleep on this day? snooze is today only, like a task's */
+    return !!(bl && bl.snooze && window.todayISO && iso === window.todayISO() &&
+              window.__snoozeActive && window.__snoozeActive(bl));
+  }
+  function snoozeSession(bl, iso, hhmm) {
+    if (!bl || !hhmm) return;
+    var mem = carryMembers(bl, iso, { from: bl.from, to: bl.to }), i;
+    for (i = 0; i < mem.length; i++) {
+      var n = mem[i].n;
+      if (mem[i].ev || !n || n.done) continue;           /* events have no snooze; a done task is done */
+      if (window.__snoozeSet) window.__snoozeSet(n.id, hhmm);
+    }
+    bl.snooze = { d: window.todayISO(), t: hhmm };       /* the session sleeps to the same time */
+    save(); redrawAll();
+  }
+  function rescheduleSession(bl, iso, toIso, anchor) {
+    if (!bl || !iso || !toIso || toIso === iso) return;
+    var was = { from: bl.from, to: bl.to };
+    var clash = moveSessionDay(bl, iso, toIso, was, was, true);
+    if (clash) {
+      fbHint('No room \u2014 that runs into ' + describeSession(clash) + ' on that day',
+             (anchor && anchor.isConnected) ? anchor : liveBand(bl.id));
+      return;
+    }
+    save(); redrawAll();
+  }
+  function openSessionMenu(bl, iso, btn) {
+    if (typeof window.__openSessionMenu !== 'function' || !iso) return;
+    var r = btn.getBoundingClientRect(), today = window.todayISO();
+    window.__openSessionMenu({
+      today: function () { rescheduleSession(bl, iso, today, btn); },
+      tomorrow: function () { rescheduleSession(bl, iso, addDaysIso(today, 1), btn); },
+      pick: function () {
+        if (window.pickDateFor) window.pickDateFor(iso, function (to) { rescheduleSession(bl, iso, to, btn); });
+      },
+      snooze: function (hhmm) { snoozeSession(bl, iso, hhmm); }
+    }, window.scrollX + r.left, window.scrollY + r.bottom + 4);
+  }
+  window.__fbSessionMenu = { snoozed: sessionSnoozed, snooze: snoozeSession, reschedule: rescheduleSession };
 
   /* ===================================================================== CARD 164
      2026-12-15, operator, with a screenshot of the Week view: "the tasks that are within the focus session,
@@ -41875,6 +41945,7 @@ body[data-fb="on"] .fb-band { display: block; }
         for (j = 0; j < list.length; j++) {
           var bl = list[j];
           if (!appliesTo(bl, iso)) continue;
+          if (sessionSnoozed(bl, iso)) continue;   /* card 172: snoozed - off the calendar with its tasks */
           var top = window.tgToY(bl.from), bot = window.tgToY(bl.to);
           if (top === null || bot === null) continue;
           /* A session whose end is not after its start cannot be made in the app, but it
@@ -41907,6 +41978,19 @@ body[data-fb="on"] .fb-band { display: block; }
           nm.style.color = c;
           nm.textContent = bl.name || 'Focus';
           strip.appendChild(nm);
+          (function (b) {                           /* card 172: the tasks' own button, on the FOCUS strip */
+            var dots = document.createElement('button');
+            dots.className = 'actbtn fb-dots';
+            dots.type = 'button';
+            dots.textContent = '\u22ee';
+            dots.title = 'Actions';
+            dots.addEventListener('pointerdown', function (e) { e.stopPropagation(); });   /* not a drag */
+            dots.addEventListener('click', function (e) {
+              e.preventDefault(); e.stopPropagation();                                    /* not the editor */
+              openSessionMenu(b, col.getAttribute('data-iso') || col.dataset.iso, dots);
+            });
+            strip.appendChild(dots);
+          })(bl);
           band.appendChild(strip);
           var endl = document.createElement('div');   /* card 170 (option A): the session's end, like its top strip */
           endl.className = 'fb-end';
