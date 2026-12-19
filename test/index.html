@@ -7834,7 +7834,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-19 14:53 TEST</span>
+    <span id="buildStamp">build 2026-12-19 16:06 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -41516,13 +41516,22 @@ body[data-fb="on"] .fb-band { display: block; }
   function snoozeSession(bl, iso, hhmm) {
     bl = liveSession(bl);
     if (!bl || !hhmm) return;
-    var mem = carryMembers(bl, iso, { from: bl.from, to: bl.to }), i;
-    for (i = 0; i < mem.length; i++) {
-      var n = mem[i].n;
-      if (mem[i].ev || !n || n.done) continue;           /* events have no snooze; a done task is done */
-      if (window.__snoozeSet) window.__snoozeSet(n.id, hhmm);
+    /* card 175: "it suppose to snooze the box and everything in it". A second session at the same hours that day (a
+       duplicate, or a weekly one plus a one-off) is drawn under this one and looks like the same box - it sleeps too. */
+    var list = store() || [], stack = [bl], i, k;
+    for (i = 0; i < list.length; i++) {
+      var o = list[i];
+      if (o && o !== bl && appliesTo(o, iso) && overlaps(o, bl)) stack.push(o);
     }
-    bl.snooze = { d: window.todayISO(), t: hhmm };       /* the session sleeps to the same time */
+    for (k = 0; k < stack.length; k++) {
+      var sb = stack[k], mem = carryMembers(sb, iso, { from: sb.from, to: sb.to });
+      for (i = 0; i < mem.length; i++) {
+        var n = mem[i].n;
+        if (mem[i].ev || !n || n.done) continue;         /* events have no snooze; a done task is done */
+        if (window.__snoozeSet) window.__snoozeSet(n.id, hhmm);
+      }
+      sb.snooze = { d: window.todayISO(), t: hhmm };     /* the session sleeps to the same time */
+    }
     save(); redrawAll();
   }
   function rescheduleSession(bl, iso, toIso, anchor) {
