@@ -7834,7 +7834,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-19 12:58 TEST</span>
+    <span id="buildStamp">build 2026-12-19 13:30 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -40634,6 +40634,10 @@ body[data-fb="on"] #fbNew {
   z-index: 0; pointer-events: auto; cursor: grab;
   box-sizing: border-box; padding: 3px 0; background-clip: content-box; }
 .fb-band.fb-dragging, .fb-band.fb-dragging * { cursor: grabbing; }
+/* card 169: the title strip (pointer) and the edges (ns-resize) out-ranked the line above, and carried tasks kept their own
+   open hand - so the hand flickered between shapes as the pointer crossed them while dragging */
+.fb-band.fb-dragging .fb-strip, .fb-band.fb-dragging .fb-grip { cursor: grabbing; }
+body.fb-moving, body.fb-moving * { cursor: grabbing !important; }
 .fb-band:after { content: ""; position: absolute; left: 0; right: 0; top: 3px; bottom: 3px;
   border: 1px solid rgba(255,255,255,.11); border-left: 0; border-radius: 0 8px 8px 0;
   pointer-events: none; }
@@ -41281,8 +41285,25 @@ body[data-fb="on"] .fb-band { display: block; }
     return out;
   }
   /* where a member lands: same length -> shifted; length changed -> kept inside */
+  /* card 169: a session that ends at midnight is stored 23:59 (fromMin stops a minute short of 24:00). Count that end as
+     24:00: moved to the end of the day, its length used to read one minute short - a RESIZE - so its tasks were "kept
+     inside" and all stacked at its start (22:00). A real one-minute change on the From dial is still a change of length. */
+  function endMin(t) { var m = toMin(t); return m === 24 * 60 - 1 ? 24 * 60 : m; }
+  /* card 169 (fourth review): where the tasks of a copy that was moved and pulled several times land - shifted by everything
+     it was MOVED (a pull moves none), then kept inside the hours it ends at, then stopped at 23:45. Once, at the end:
+     composing a clamped map per step lost minutes near midnight (22:50 taken to the end of the day and back: 22:45). For a
+     single move or pull this is exactly carryMap(). */
+  function shiftMap(was, now, shift) {
+    if (typeof shift !== 'number') return carryMap(was, now);
+    var n0 = toMin(now.from), n1 = endMin(now.to);
+    return function (m) {
+      var x = m + shift;
+      if (x < n0) x = n0; else if (x >= n1) x = Math.max(n0, n1 - 15);
+      return shift ? Math.max(0, Math.min(24 * 60 - 15, x)) : x;   /* v6: a pull alone moves no task (23:50 stays 23:50) */
+    };
+  }
   function carryMap(was, now) {
-    var w0 = toMin(was.from), w1 = toMin(was.to), n0 = toMin(now.from), n1 = toMin(now.to);
+    var w0 = toMin(was.from), w1 = endMin(was.to), n0 = toMin(now.from), n1 = endMin(now.to);
     if (w1 - w0 === n1 - n0) {
       return function (m) { return Math.max(0, Math.min(24 * 60 - 15, m + (n0 - w0))); };
     }
@@ -41377,7 +41398,7 @@ body[data-fb="on"] .fb-band { display: block; }
   /* write it. `everyWeek` false = only the day that was changed. */
   function carryApply(plan, everyWeek) {
     if (!plan) return 0;
-    var map = carryMap(plan.was, plan.now), done = 0, i, sid = {};
+    var map = plan.map || carryMap(plan.was, plan.now), done = 0, i, sid = {};   /* card 169: where they were shown */
     if (everyWeek) {
       for (i = 0; i < plan.series.length; i++) {
         var sm = plan.s0[plan.series[i].id];
@@ -41417,7 +41438,7 @@ body[data-fb="on"] .fb-band { display: block; }
   function dayDiff(a, b) {
     return Math.round((window.parseISO(b) - window.parseISO(a)) / 86400000);
   }
-  function moveSessionDay(bl, fromIso, toIso, was, now, keepDone) {   /* keepDone: card 172 Reschedule */
+  function moveSessionDay(bl, fromIso, toIso, was, now, shown, keep, keepDone) {   /* card 169: shown, keep; card 172: keepDone */
     var list = store() || [], i;
     for (i = 0; i < list.length; i++) {
       var o = list[i];
@@ -41426,7 +41447,8 @@ body[data-fb="on"] .fb-band { display: block; }
     }
     /* a repeating session's own occurrence on the target day sits at its old hours */
     if (!bl.date && appliesTo(bl, toIso) && overlaps(now, was)) return bl;
-    var mem = carryMembers(bl, fromIso, was), map = carryMap(was, now), shift = dayDiff(fromIso, toIso);
+    var mem = carryMembers(bl, fromIso, was), map = shown || carryMap(was, now), shift = dayDiff(fromIso, toIso);   /* card 169 */
+    if (keep) { var kept = [], kq; for (kq = 0; kq < mem.length; kq++) if (keep(mem[kq])) kept.push(mem[kq]); mem = kept; }   /* card 169 v6 */
     if (!bl.date) {                                         /* weekly: this one day only */
       bl.from = was.from; bl.to = was.to;
       (bl.skip || (bl.skip = [])).push(fromIso);
@@ -41497,7 +41519,7 @@ body[data-fb="on"] .fb-band { display: block; }
   function rescheduleSession(bl, iso, toIso, anchor) {
     if (!bl || !iso || !toIso || toIso === iso) return;
     var was = { from: bl.from, to: bl.to };
-    var clash = moveSessionDay(bl, iso, toIso, was, was, true);
+    var clash = moveSessionDay(bl, iso, toIso, was, was, null, null, true);   /* keepDone is 8th since card 169 */
     if (clash) {
       fbHint('No room \u2014 that runs into ' + describeSession(clash) + ' on that day',
              (anchor && anchor.isConnected) ? anchor : liveBand(bl.id));
@@ -41534,32 +41556,98 @@ body[data-fb="on"] .fb-band { display: block; }
     if (window.renderAll) { try { window.renderAll(); } catch (e) { } }
   }
 
-  function askAfterDrag(bl, was, now, iso) {
-    if (!was || (was.from === now.from && was.to === now.to)) { save(); return; }
+  function askAfterDrag(bl, was, now, iso, shift) {
+    /* card 169 (third review): the copy that was waiting on its question, if any, is settled here - asked again for the
+       whole change, written (a one-off), or gone (back where it was) */
+    if (fbPend && !isPend(bl, iso)) dropPend(false);
+    var old = fbPend;
+    fbPend = null;
+    if (old) { window.__fbScopeCancel = null; closePend(old); pendChips(old, false); }   /* v5: only its own question */
+    if (!was || (was.from === now.from && was.to === now.to)) { if (old) paint(); save(); return; }
+    /* v5: how far its tasks move - everything it was MOVED (a pull moves none), kept inside its hours once at the end */
+    var sh = (typeof shift === 'number') ? shift
+           : ((endMin(was.to) - toMin(was.from)) === (endMin(now.to) - toMin(now.from)) ? toMin(now.from) - toMin(was.from) : 0);
+    var map = shiftMap(was, now, sh);
     /* card 157: who goes with it, worked out before anything is split or saved */
     var plan = carryPlan(bl, iso || window.selectedDate, was, now);
-    if (bl.date) { carryApply(plan, false); save(); redrawAll(); return; }   /* already a one-off; card 164: drawn there now */
+    plan.map = map;                                  /* card 169: where its tasks were shown - earlier drags and pulls of it too */
+    if (bl.date) {                                   /* already a one-off */
+      /* v6 (fifth review): the session as it is in the data now - a sync mid-drag replaced the object, and the new hours
+         went to the old one (lost) while its tasks moved */
+      var one = byIdFb(bl.id);
+      if (!one || one.from !== was.from || one.to !== was.to) {
+        redrawAll();
+        fbHint('This session was changed meanwhile \u2014 your move was not saved', bandOn(bl.id, iso || one && one.date));
+        return;
+      }
+      one.from = now.from; one.to = now.to;          /* card 169: it takes its new hours now - nothing was written while carried */
+      carryApply(plan, false); save(); redrawAll(); return;   /* card 164: drawn there now */
+    }
     /* The day must be captured from the band the pointer actually went down on -
        liveBand() re-queries and returns the FIRST band with this id, which on the
        weekly view is a different day. Measured: dragged 13 Sep, liveBand found the
        19 Sep column. So the drag handlers pass their own day in as `iso`. */
     if (!iso) iso = window.selectedDate;   /* day view: the two are the same */
-    if (!iso) { save(); return; }
+    if (!iso) { if (old) paint(); save(); return; }
+    /* card 169: a weekly session keeps its saved hours until "Just <day>" / "Every week" is answered - only this copy is
+       drawn at the new ones, with its tasks, and a later drag or pull of it starts from there */
+    var me = fbPend = { bl: bl, iso: iso, was: { from: was.from, to: was.to }, now: { from: now.from, to: now.to },
+                        shift: sh, map: map, starts: {}, asking: false, pop: null }, k;
+    if (old && old.bl.id === bl.id && old.iso === iso) {
+      /* v6 (fifth review): the same copy asked again (carried on, or an edge pulled) keeps the tasks it still held - a task
+         moved by hand meanwhile is in the saved hours and was taken again */
+      try { pendPrune(old); } catch (e) { }
+      for (k in old.starts) if (Object.prototype.hasOwnProperty.call(old.starts, k)) me.starts[k] = old.starts[k];
+    } else {
+      for (k = 0; k < plan.day.length; k++) me.starts[plan.day[k].n.id] = plan.day[k].start;
+    }
+    var kn0 = store() || [], k0;                      /* v6: the sessions there are as it asks - "Just" may add one */
+    me.known = {};
+    for (k0 = 0; k0 < kn0.length; k0++) if (kn0[k0] && kn0[k0].id) me.known[kn0[k0].id] = 1;
+    paint();
     var band = liveBand(bl.id);
-    /* fix D: closed with an outside click = nothing chosen = nothing changes */
-    window.__fbScopeCancel = function () {
-      bl.from = was.from; bl.to = was.to; paint();
-      if (window.renderAll) window.renderAll();
-    };
+    /* fix D: closed with an outside click = nothing chosen = nothing changes (card 169: nothing was written - the copy
+       goes back to the saved hours) */
+    window.__fbScopeCancel = function () { if (fbPend === me) dropPend(true); };
     askScope(bl, iso, band, function (target) {
       window.__fbScopeCancel = null;
-      if (target !== bl) {
-        bl.from = was.from; bl.to = was.to;            /* the weekly session never moved */
-        target.from = now.from; target.to = now.to;    /* this one day did */
+      if (fbPend === me) { fbPend = null; me.asking = false; me.pop = null; }
+      /* v5 (fourth review): the session and its tasks as they are NOW, by id - a sync from another device while it asked
+         replaces the objects, and the answer wrote to the old ones (lost) or moved the session without its tasks */
+      var live = byIdFb(bl.id);
+      var dest = (target === bl || target === live) ? live : target;
+      var lst = store() || [], q, clash = null;
+      /* v6: "Just" made a copy for that day just now - only that one may be taken back (one already there - an Until
+         alarm, the other device's own "Just" - stays) */
+      function unmake() { if (dest && dest !== live && !(me.known && me.known[dest.id])) { var ix = lst.indexOf(dest); if (ix !== -1) lst.splice(ix, 1); } }
+      /* v6 (fifth review): the session changed meanwhile (a sync, another tab) or is gone - nothing is written over that */
+      if (!live || live.from !== was.from || live.to !== was.to || (dest !== live && me.known && me.known[dest.id])) {
+        unmake(); redrawAll();
+        fbHint('This session was changed meanwhile \u2014 your move was not saved', bandOn(bl.id, iso));
+        return;
       }
-      carryApply(plan, target === bl);                 /* card 157: its tasks go with it */
+      for (q = 0; q < lst.length; q++) {             /* v5: nothing may run into the new hours on that day */
+        var o = lst[q];
+        if (!o || o === dest || o.id === bl.id || o.id === dest.id) continue;
+        if (!sameWhen(o, dest, iso)) continue;
+        if (overlaps(now, o)) { clash = o; break; }
+      }
+      if (clash) {
+        unmake(); redrawAll();
+        fbHint('No room \u2014 that runs into ' + describeSession(clash), bandOn(bl.id, iso));   /* v6: at the session */
+        return;
+      }
+      /* its tasks: worked out again from the data as it is now, keeping only those still where they were when it was let
+         go - a task moved by hand while it asked stays where it was put (it used to be moved back) */
+      var plan2 = carryPlan(dest, iso, was, now), kk, keep = [];
+      plan2.map = me.map;
+      for (kk = 0; kk < plan2.day.length; kk++) if (pendHolds(me, plan2.day[kk].n.id, plan2.day[kk].start)) keep.push(plan2.day[kk]);
+      plan2.day = keep;
+      dest.from = now.from; dest.to = now.to;          /* "Just": this one day did; "Every week": every week, only now */
+      carryApply(plan2, dest === live);                /* card 157: its tasks go with it */
       save(); redrawAll();                             /* card 164: and are drawn there at once */
     });
+    if (fbPend === me) { me.pop = document.querySelector('.fb-scope[data-fb-scope="' + bl.id + '"]'); me.asking = !!me.pop; }
   }
 
   /* Card 7: a session used to own a WHOLE branch and nothing narrower. Tick the
@@ -41857,7 +41945,7 @@ body[data-fb="on"] .fb-band { display: block; }
     return 'the ' + when + ' session';
   }
   var hintTimer = null;
-  function fbHint(msg, anchorEl) {
+  function fbHint(msg, anchorEl, atY) {
     var pop = document.querySelector('.fb-pop');
     if (hintTimer) { clearTimeout(hintTimer); hintTimer = null; }
     var stale = document.querySelector('.fb-hint-float');
@@ -41882,6 +41970,16 @@ body[data-fb="on"] .fb-band { display: block; }
       left = window.pageXOffset + window.innerWidth - w - 8;
     if (left < window.pageXOffset + 8) left = window.pageXOffset + 8;
     if (top < window.pageYOffset + 8) top = r.bottom + window.pageYOffset + 4;
+    if (typeof atY === 'number') {
+      /* CARD 169 (fourth review): next to the pointer, inside the grid - a session's top can be far from it (a long session
+         pulled by its bottom edge put the hint over the page header, 549 px above the pointer) */
+      var gsc = anchorEl.closest ? anchorEl.closest('.tgscroll') : null;
+      var lim = (gsc ? gsc.getBoundingClientRect().top : 8) + window.pageYOffset + 4;
+      top = atY + window.pageYOffset - hgt - 14;
+      if (top < lim) top = atY + window.pageYOffset + 18;
+      /* v6 (fifth review): the pointer can be above the grid (over the week header) or above the window - still inside it */
+      top = Math.max(lim, Math.min(top, window.pageYOffset + window.innerHeight - hgt - 8));
+    }
     n.style.left = Math.round(left) + 'px';
     n.style.top = Math.round(top) + 'px';
     hintTimer = setTimeout(function () {
@@ -42001,6 +42099,182 @@ body[data-fb="on"] .fb-band { display: block; }
   }
 
   /* ---------- drawing ---------- */
+  /* CARD 169: the session being dragged, if any. paint() throws every band away and draws them again at their saved
+     hours - from the store's delayed save, a sync, a re-render - and only move() used to put the carry back, so a
+     redraw between two moves drew the session back on its start day. Now paint() itself ends by handing the drag its
+     carry back, in the same frame. Set by wireMove's first real move, cleared when the pointer is let go. */
+  var activeDrag = null;
+  /* CARD 169 (third review): ONE copy of a session drawn at hours it does not have yet - from the first pull of an edge,
+     and after a drag or a pull of a weekly session until "Just <day> / Every week" is answered. NOTHING is written before
+     that (a one-off takes its hours when it is let go), so nothing unanswered is saved or synced, and the session's other
+     days never move. Everything that reads the hours on that day reads the ones it is drawn at: the drawing, the inside
+     look, and the next drag or pull of that copy, which carries on from there and asks again, for the whole change.
+       bl, iso   the session and the day of the copy       was    its saved hours - what the question changes FROM
+       now       the hours it is drawn at                   map    where each of its tasks is drawn: map(saved start)
+       starts    its tasks on that day: id -> saved start   asking the question is on the page
+     v3 drew the dragged copy with a transform over the saved hours, so everything read the saved ones: another session
+     could be moved into the drawn hours (an overlap saved, 5 of 5 tries), an edge pulled there started an hour away, and
+     the copy grabbed again jumped back an hour under the pointer. */
+  var fbPend = null;
+  /* v5: matched by id - a sync from another device replaces the session's object, and the copy was then drawn back at the
+     saved hours while its tasks stayed moved */
+  function isPend(bl, iso) { return !!(fbPend && bl && fbPend.bl.id === bl.id && fbPend.iso === iso); }
+  function shownHours(bl, iso) { return isPend(bl, iso) ? fbPend.now : bl; }
+  function pendMap(p) { return (p && p.map) || function (m) { return m; }; }
+  /* the session as it is in the data now (a sync replaces the objects), or null when it is gone */
+  function byIdFb(id) {
+    var l = store() || [], i;
+    for (i = 0; i < l.length; i++) if (l[i] && l[i].id === id) return l[i];
+    return null;
+  }
+  /* v6 (fifth review): the copy still stands for its session - the session is there, still on that day, at the hours it
+     had when the copy was made. A sync from another device, another tab, or the session's own panel (an Until alarm
+     splits the day off) can change that while the question is open; then the question is given up, as a click away is -
+     the answer used to write the drag over the other change, and the copy's tasks stayed drawn an hour off. */
+  function pendValid(p) {
+    var lv = p ? byIdFb(p.bl.id) : null;
+    return !!(lv && appliesTo(lv, p.iso) && lv.from === p.was.from && lv.to === p.was.to);
+  }
+  /* the session's band as drawn on that day (liveBand() is the FIRST band with that id - the hidden Day-view one in the
+     Week view, whose box is the page's top-left corner) */
+  function bandOn(id, iso) {
+    var cs = document.querySelectorAll('.tgcol'), k;
+    for (k = 0; k < cs.length; k++) {
+      if ((cs[k].getAttribute('data-iso') || (cs[k].dataset && cs[k].dataset.iso)) !== iso) continue;
+      if (!(cs[k].getBoundingClientRect().height > 0)) continue;
+      var b = cs[k].querySelector('.fb-band[data-fb="' + id + '"]');
+      if (b) return b;
+    }
+    return liveBand(id);
+  }
+  /* v5: a task of the copy still at the start it had when the copy was let go - one moved by hand while the question is
+     open has left the copy: it is drawn where it was dropped (it was drawn an hour off), and the answer leaves it there */
+  function pendHolds(p, id, st) {
+    return !!(p && Object.prototype.hasOwnProperty.call(p.starts, id) && p.starts[id] === st);
+  }
+  function pendPrune(p) {
+    if (!p) return;
+    var D = window.Store && window.Store.data, seen = {}, id;
+    if (!D) return;
+    (function walk(a) {
+      var i;
+      for (i = 0; i < (a || []).length; i++) {
+        var n = a[i];
+        if (!n) continue;
+        if (Object.prototype.hasOwnProperty.call(p.starts, n.id)) {
+          seen[n.id] = 1;
+          if (!carryOnDay(n, p.iso) || carryStart(n, p.iso) !== p.starts[n.id]) delete p.starts[n.id];
+        }
+        walk(n.children);
+      }
+    })(D.tree);
+    var ev = D.events || [], k;
+    for (k = 0; k < ev.length; k++) {
+      var e = ev[k];
+      if (!e || !Object.prototype.hasOwnProperty.call(p.starts, e.id)) continue;
+      seen[e.id] = 1;
+      if (e.date !== p.iso || !e.time || toMin(e.time) !== p.starts[e.id]) delete p.starts[e.id];
+    }
+    for (id in p.starts) if (Object.prototype.hasOwnProperty.call(p.starts, id) && !seen[id]) delete p.starts[id];
+  }
+  /* the copy's tasks, drawn where it takes them - every redraw draws them at their saved times */
+  function pendChips(p, on) {
+    if (!p) return;
+    var HOURPX = (window.TG && window.TG.HOUR_PX) ? window.TG.HOUR_PX : 60, mp = pendMap(p);
+    var gone = {}, id0;
+    for (id0 in p.starts) if (Object.prototype.hasOwnProperty.call(p.starts, id0)) gone[id0] = 1;
+    if (on && fbPend === p && !pendValid(p)) {        /* v6: changed elsewhere meanwhile - given up, after this paint */
+      on = false;
+      setTimeout(function () { if (fbPend === p) dropPend(true); }, 0);
+    }
+    if (on) {
+      try { pendPrune(p); } catch (e) { }
+      var kn = {}, l0 = store() || [], j0;              /* v6: the sessions there are as it is drawn - "Just" may add one */
+      for (j0 = 0; j0 < l0.length; j0++) if (l0[j0] && l0[j0].id) kn[l0[j0].id] = 1;
+      p.known = kn;
+    }
+    var cols = document.querySelectorAll('.tgcol'), i, id, k;
+    for (i = 0; i < cols.length; i++) {
+      if ((cols[i].getAttribute('data-iso') || (cols[i].dataset && cols[i].dataset.iso)) !== p.iso) continue;
+      for (id in gone) {
+        if (!Object.prototype.hasOwnProperty.call(gone, id)) continue;
+        var keep = on && Object.prototype.hasOwnProperty.call(p.starts, id);
+        var py = keep ? (mp(p.starts[id]) - p.starts[id]) / 60 * HOURPX : 0;
+        var els = cols[i].querySelectorAll('.tgevent[data-node-id="' + id + '"]');
+        for (k = 0; k < els.length; k++) { els[k].style.transform = py ? 'translateY(' + py + 'px)' : ''; els[k].style.zIndex = py ? '5' : ''; }
+      }
+    }
+  }
+  /* v5: the copy's own question, and only that one - closeScope() removed EVERY question on the page, so a time change
+     made in a session's panel meanwhile was thrown away (the panel showed it, nothing was saved) */
+  function closePend(p) {
+    if (!p) return;
+    p.asking = false;
+    if (p.pop && p.pop.parentNode) p.pop.parentNode.removeChild(p.pop);
+    p.pop = null;
+  }
+  /* the copy goes back to the session's saved hours - nothing was written, so only the drawing changes. On a gesture
+     anywhere else (as a click away does: before that gesture reads any hours) and when the question leaves the page
+     unanswered. `full` redraws everything; otherwise only this copy's band is put back, because a full paint() replaces
+     the band the new gesture was pressed on, and the browser sends no click for a removed element (a wobbly click on
+     another session's title must still open its panel). */
+  function dropPend(full) {
+    var p = fbPend;
+    if (!p) return;
+    fbPend = null;
+    window.__fbScopeCancel = null;
+    closePend(p);
+    pendChips(p, false);
+    if (full) { paint(); if (window.renderAll) { try { window.renderAll(); } catch (e) { } } return; }
+    var bands = document.querySelectorAll('.fb-band[data-fb="' + p.bl.id + '"]'), k;
+    for (k = 0; k < bands.length; k++) {
+      var col = bands[k].closest ? bands[k].closest('.tgcol') : null;
+      if (!col || (col.getAttribute('data-iso') || (col.dataset && col.dataset.iso)) !== p.iso) continue;
+      var top = window.tgToY(p.bl.from), bot = window.tgToY(p.bl.to);
+      if (top === null || bot === null) continue;
+      bands[k].style.top = Math.round(top) + 'px';
+      bands[k].style.height = Math.max(12, Math.round(bot - top)) + 'px';
+    }
+    try { flagConflicts(); } catch (e) { }
+  }
+  /* the question can leave the page with no answer and without the click-away cancel - a bottom-bar tab clears every
+     panel (the moved copy stayed drawn an hour off, with nothing saved, until the next redraw). Then too it goes back. */
+  (function () {
+    function watch() {
+      try {
+        new MutationObserver(function () {
+          if (fbPend && fbPend.asking && !(fbPend.pop && fbPend.pop.isConnected)) {   /* v5: its own question, by reference */
+            var c = window.__fbScopeCancel;
+            window.__fbScopeCancel = null;
+            if (c) { try { c(); } catch (e) { } }
+            if (fbPend && !fbPend.asking) return;
+            dropPend(true);
+          }
+        }).observe(document.body, { childList: true });
+      } catch (e) { }
+    }
+    if (document.body) watch(); else document.addEventListener('DOMContentLoaded', watch);
+  })();
+  /* the click the browser sends for the release of a drag or a pull is not a click on anything. It lands on whatever holds
+     both the press and the release - the column, the page - and that closed the "Just / Every week" question the drag had
+     just opened (third review: let go over a task, over a neighbour, below the window), and after a double press its
+     double-click made an empty task. Its clicks are eaten wherever they land, until the next press; never one from the
+     keys (detail 0). v3 ate it only on a session, for one timer tick - and a click made right after a drop was eaten too. */
+  var fbEating = false;
+  function eatGestureClick() {
+    if (fbEating) return;
+    fbEating = true;
+    function eat(ev) { if (ev.detail > 0) { ev.stopPropagation(); ev.preventDefault(); } }
+    function off() {
+      fbEating = false;
+      window.removeEventListener('click', eat, true);
+      window.removeEventListener('dblclick', eat, true);
+      window.removeEventListener('pointerdown', off, true);
+    }
+    window.addEventListener('click', eat, true);
+    window.addEventListener('dblclick', eat, true);
+    window.addEventListener('pointerdown', off, true);
+  }
   function paint() {
     var cols = document.querySelectorAll('.tgcol'), i;
     for (i = 0; i < cols.length; i++) {
@@ -42018,7 +42292,8 @@ body[data-fb="on"] .fb-band { display: block; }
           var bl = list[j];
           if (!appliesTo(bl, iso)) continue;
           if (sessionSnoozed(bl, iso)) continue;   /* card 172: snoozed - off the calendar with its tasks */
-          var top = window.tgToY(bl.from), bot = window.tgToY(bl.to);
+          var hrs = shownHours(bl, iso);   /* card 169: the copy waiting on its question, at the hours it was given */
+          var top = window.tgToY(hrs.from), bot = window.tgToY(hrs.to);
           if (top === null || bot === null) continue;
           /* A session whose end is not after its start cannot be made in the app, but it
              can arrive from an import or an older build's sync. It used to paint a 12px
@@ -42090,6 +42365,8 @@ body[data-fb="on"] .fb-band { display: block; }
       })(cols[i]);
     }
     flagConflicts();
+    if (activeDrag) { try { activeDrag(); } catch (e) { } }   /* card 169: a drag in progress keeps its carry */
+    else if (fbPend) { try { pendChips(fbPend, true); } catch (e) { } }   /* card 169: a pending copy keeps its tasks */
   }
   /* 2026-09-08: dropping a session made it disappear from the day view until the next
      full render. Measured: dayView bands 0 right after the drop, 1 after a renderAll.
@@ -42471,7 +42748,6 @@ body[data-fb="on"] .fb-band { display: block; }
     band.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || inGrip(e.target)) return;
       var startY = e.clientY, startX = e.clientX, moved = false;
-      var was = { from: bl.from, to: bl.to };     /* where this drag began */
       var startCol = band.closest ? band.closest('.tgcol') : null;
       var inWeek = !!(startCol && startCol.closest && startCol.closest('#weekGrid'));
       var toIso = null, dxCol = 0;                /* card 159: the day under the pointer */
@@ -42484,12 +42760,32 @@ body[data-fb="on"] .fb-band { display: block; }
         }
         return null;
       })(band);
+      /* card 169 (third review): this copy is waiting on its "Just / Every week" question - the drag carries on from where
+         the copy is DRAWN, and the question is asked again, for the whole change, when it is let go */
+      var pq = isPend(bl, dayIso) ? fbPend : null;
+      var was = pq ? pq.was : { from: bl.from, to: bl.to };     /* its saved hours - what a question changes FROM */
+      var base = pq ? { from: pq.now.from, to: pq.now.to } : { from: bl.from, to: bl.to };   /* where this drag began, as drawn */
+      var shift0 = pq ? (pq.shift || 0) : 0;      /* v5: how far its tasks were already moved when this drag began */
+      var cur = { from: base.from, to: base.to }; /* card 169: the hours the drag shows now */
+      var dragging = false;                       /* card 169: pressed and moving - from the first real move to let go */
+      var carriedAway = false;                    /* card 169: carried away from where it began - to another day or other hours */
       var HOUR = (window.TG && window.TG.HOUR_PX) ? window.TG.HOUR_PX : 60;
-      var span = toMin(bl.to) - toMin(bl.from), from0 = toMin(bl.from);
+      var span = endMin(base.to) - toMin(base.from), from0 = toMin(base.from);   /* card 169: 23:59 counts as midnight */
       /* card 157: the tasks that belong to it, and their chips on this day */
-      var carried = [];
+      var carried = [], carriedIds = [], carriedEv = {}, carriedStart = {};
       (function () {
         var mem = carryMembers(bl, dayIso, was), col = band.closest ? band.closest('.tgcol') : null, q;
+        /* v6 (fifth review): carrying on the copy waiting on its question takes only the tasks it still holds - a task
+           moved by hand meanwhile sits in its saved hours and was picked up again, jumping 60-75 min */
+        if (pq) {
+          try { pendPrune(pq); } catch (e) { }
+          var held = [];
+          for (q = 0; q < mem.length; q++) if (pendHolds(pq, mem[q].n.id, mem[q].start)) held.push(mem[q]);
+          mem = held;
+        }
+        for (q = 0; q < mem.length; q++) {   /* card 169: which tasks are carried, from what time; calendar events keep their look */
+          carriedIds.push(mem[q].n.id); carriedStart[mem[q].n.id] = mem[q].start; if (mem[q].ev) carriedEv[mem[q].n.id] = 1;
+        }
         if (!col) {
           var cs = document.querySelectorAll('.tgcol');
           for (q = 0; q < cs.length; q++) {
@@ -42503,17 +42799,155 @@ body[data-fb="on"] .fb-band { display: block; }
           for (z = 0; z < els.length; z++) carried.push(els[z]);
         }
       })();
-      function carryShow() {
-        var px = (toMin(bl.from) - from0) / 60 * HOUR, c;
-        var tf = (px || dxCol) ? 'translate(' + dxCol + 'px,' + px + 'px)' : '';
-        for (c = 0; c < carried.length; c++) {
-          carried[c].style.transform = tf;
-          carried[c].style.zIndex = tf ? '5' : '';
+      /* card 169: the start day's column as drawn NOW - a full redraw (a sync, a re-render) replaces it */
+      function startHere() {
+        if (startCol && startCol.isConnected) return startCol;
+        var cs = document.querySelectorAll(inWeek ? '#weekGrid .tgcol' : '#dayView .tgcol'), k;
+        for (k = 0; k < cs.length; k++) {
+          if ((cs[k].getAttribute('data-iso') || (cs[k].dataset && cs[k].dataset.iso)) === dayIso &&
+              cs[k].getBoundingClientRect().height > 0) { startCol = cs[k]; break; }
         }
-        /* the band itself is redrawn by paint() at its hours; carry it across */
-        var bb = startCol ? startCol.querySelector('.fb-band[data-fb="' + bl.id + '"]') : null;
-        if (bb) { bb.style.transform = dxCol ? 'translateX(' + dxCol + 'px)' : ''; bb.style.zIndex = dxCol ? '4' : '';   /* under its tasks (5), as at rest */ }
-        if (startCol) { if (dxCol) startCol.classList.add('fb-xdrag'); else startCol.classList.remove('fb-xdrag'); }
+        return (startCol && startCol.isConnected) ? startCol : null;
+      }
+      /* card 169: the carried tasks' chips as drawn NOW, found again by id when a redraw drew new ones */
+      function carriedNow() {
+        var c, q, z, live = true;
+        for (c = 0; c < carried.length; c++) if (!carried[c].isConnected) { live = false; break; }
+        if (live) return carried;
+        var col = startHere(), out = [];
+        if (col) for (q = 0; q < carriedIds.length; q++) {
+          var els = col.querySelectorAll('.tgevent[data-node-id="' + carriedIds[q] + '"]');
+          for (z = 0; z < els.length; z++) out.push(els[z]);
+        }
+        carried = out;
+        return carried;
+      }
+      /* card 169: where each of its tasks is drawn now - an earlier drag or pull of this copy, then this one (a task at the
+         very end of the day stops at 23:45, as it will be saved) */
+      function shiftNow() { return shift0 + (toMin(cur.from) - toMin(base.from)); }
+      function mapNow() { return shiftMap(was, cur, shiftNow()); }   /* v5: the whole move, kept inside its hours once */
+      function carryShow() {
+        var col = startHere(), chips = carriedNow(), c, mp = mapNow();
+        for (c = 0; c < chips.length; c++) {
+          var cid = chips[c].getAttribute('data-node-id'), s0 = carriedStart[cid];
+          var py = (s0 == null) ? 0 : (mp(s0) - s0) / 60 * HOUR;
+          var tf = (py || dxCol) ? 'translate(' + dxCol + 'px,' + py + 'px)' : '';
+          chips[c].style.transform = tf;
+          chips[c].style.zIndex = tf ? '5' : '';
+          /* card 169: a carried task is inside its session the whole drag. markInside() reads the SAVED times, which
+             the drag has not written yet, and gave it the outside look (blue bar) halfway through the move. */
+          if (dragging && !carriedEv[cid] && String(chips[c].className).indexOf('fb-inside') === -1) {
+            chips[c].className += ' fb-inside';
+            chips[c].style.setProperty('--fb-w', chips[c].style.width || '100%');   /* card 171: its slot - 6 px each side */
+          }
+        }
+        /* the band itself is redrawn by paint() where the session is drawn; carry it to the day and the hours the drag shows */
+        var bb = col ? col.querySelector('.fb-band[data-fb="' + bl.id + '"]') : null;
+        if (bb) {
+          var by = (toMin(cur.from) - toMin(shownHours(bl, dayIso).from)) / 60 * HOUR;
+          bb.style.transform = (dxCol || by) ? 'translate(' + dxCol + 'px,' + by + 'px)' : '';
+          bb.style.zIndex = dxCol ? '4' : '';   /* under its tasks (5), as at rest */
+          /* card 169: the closed hand on the band actually being dragged - liveBand() is the hidden Day-view band */
+          if (dragging && String(bb.className).indexOf('fb-dragging') === -1) bb.className += ' fb-dragging';
+        }
+        if (col) { if (dxCol) col.classList.add('fb-xdrag'); else col.classList.remove('fb-xdrag'); }
+        /* card 169: the closed hand whatever is under the pointer (its title, its edges, a carried task) */
+        if (dragging) document.body.classList.add('fb-moving');
+      }
+      /* card 169: the grid's own scroller. A press used to start a TEXT SELECTION, and the browser scrolled the grid for
+         that selection near its top and bottom edges (with the session drifting 7-13 px off the pointer). Without the
+         selection the drag scrolls the grid itself, and the hours count the scrolled distance, so the session stays
+         under the pointer. */
+      function findScroller(n) {
+        while (n && n !== document.body) {
+          var cs0 = getComputedStyle(n);
+          if (/(auto|scroll)/.test(cs0.overflowY) && n.scrollHeight > n.clientHeight + 4) return n;
+          n = n.parentNode;
+        }
+        return null;
+      }
+      var scroller = findScroller(startCol);
+      var scroll0 = scroller ? scroller.scrollTop : 0, lastEv = null, edgeRaf = 0, watched = null;
+      /* the grid's own scroll range, measured at the press - a column carried over another day shows its overflow, which
+         would let the grid scroll 9-10 px past its end and snap back when let go */
+      var scrollMax = scroller ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : 0;
+      var armTop = false, armBot = false, edgeSince = 0;
+      function onScroll() { if (dragging && lastEv) move(lastEv); }   /* a wheel scroll too: the hours under the pointer */
+      function watchScroll(sc2) {
+        if (watched === sc2) return;
+        if (watched) watched.removeEventListener('scroll', onScroll);
+        watched = sc2 || null;
+        if (watched) watched.addEventListener('scroll', onScroll, { passive: true });
+      }
+      /* the scroller as drawn NOW - a full redraw (a sync) builds a new grid, and the old one reads 0 */
+      function scrollerNow() {
+        if (!(scroller && scroller.isConnected)) scroller = findScroller(startHere());
+        if (dragging) watchScroll(scroller);
+        return scroller;
+      }
+      /* An edge scrolls the grid only while the pointer is 12 px or more NEARER that edge than where it was pressed, and
+         stops as soon as it is not. Pressed inside an edge band, a sideways move, a hold, or (third review) a wobble of
+         4-7 px across the band's inner edge and back used to scroll the grid and change the session's hours by hours. */
+      function armEdges(ev) {
+        armTop = startY - ev.clientY >= 12;
+        armBot = ev.clientY - startY >= 12;
+      }
+      /* v6 (fifth review): and only when the pointer is RIGHT AT the edge - in the grid's last 14 px, or past it - and has
+         stayed there half a second; then it speeds up over 0.7 s from 1 hour a second to at most 5, by the clock. v4 started
+         at once from 36 px inside at up to 11 px a frame (a one-step nudge ran the hours on by up to 4 h); v5 waited 0.35 s
+         but still from 36 px inside, so a nudge with a short pause before letting go ran on, and its speed was per frame
+         (twice as fast on a 120 Hz screen). */
+      var EDGE = 14, EDGE_WAIT = 500, EDGE_RAMP = 700, EDGE_V0 = 60, EDGE_V1 = 300, edgeT = 0, edgeAcc = 0;
+      function edge() {
+        if (edgeRaf || !dragging || !lastEv || document.hidden || !scrollerNow()) return;
+        edgeRaf = requestAnimationFrame(function () {
+          edgeRaf = 0;
+          var sc2 = scrollerNow();
+          if (!dragging || !lastEv || !sc2 || document.hidden) { edgeSince = 0; edgeT = 0; edgeAcc = 0; return; }
+          var r = sc2.getBoundingClientRect(), y = lastEv.clientY, depth = 0, dir = 0;
+          if (armTop && y < r.top + EDGE) { depth = r.top + EDGE - y; dir = -1; }
+          else if (armBot && y > r.bottom - EDGE) { depth = y - (r.bottom - EDGE); dir = 1; }
+          if (!dir) { edgeSince = 0; edgeT = 0; edgeAcc = 0; return; }
+          var tNow = (window.performance && performance.now) ? performance.now() : new Date().getTime();
+          if (!edgeSince) edgeSince = tNow;
+          var held = tNow - edgeSince, dt = edgeT ? Math.min(50, tNow - edgeT) : 0;
+          edgeT = tNow;
+          if (held >= EDGE_WAIT && dt > 0) {
+            var v = EDGE_V0 + (EDGE_V1 - EDGE_V0) * Math.min(1, depth / EDGE) * Math.min(1, (held - EDGE_WAIT) / EDGE_RAMP);
+            edgeAcc += v * dt / 1000;                      /* px a second times the time this frame took */
+            var stepPx = Math.floor(edgeAcc);
+            if (stepPx >= 1) {
+              edgeAcc -= stepPx;
+              var before = sc2.scrollTop;
+              sc2.scrollTop = Math.max(0, Math.min(scrollMax, before + dir * stepPx));
+              if (sc2.scrollTop !== before) move(lastEv);   /* the hours follow the grid under the still pointer */
+            }
+          }
+          edge();                                          /* still there: keep counting, or keep scrolling */
+        });
+      }
+      /* card 169: let go (or the browser took the gesture): stop carrying on redraws, put the carry down, and open the
+         hand on EVERY copy of this session's band - card 168 closed it on the visible band and up() only opened
+         liveBand(), the hidden Day-view band, so it could stay closed after letting go */
+      function endCarry() {
+        dragging = false;
+        if (activeDrag === carryShow) activeDrag = null;
+        if (edgeRaf) { cancelAnimationFrame(edgeRaf); edgeRaf = 0; }
+        edgeSince = 0; edgeT = 0; edgeAcc = 0;
+        watchScroll(null);
+        /* v5: the grid remembers where it was scrolled from its scroll EVENTS, which come a frame after the edge's own
+           step - so the redraw after a drop put it back one step (9-16 px) and the session was no longer under the
+           pointer. Tell it where the grid is now, before anything is redrawn. */
+        try { var scE = scrollerNow(); if (scE && scE.isConnected) scE.dispatchEvent(new Event('scroll')); } catch (x) { }
+        document.body.classList.remove('fb-moving');
+        var all = document.querySelectorAll('.fb-band[data-fb="' + bl.id + '"]'), k;
+        for (k = 0; k < all.length; k++) all[k].className = String(all[k].className).replace(/ ?fb-dragging/g, '');
+        var chips = carriedNow(), cc;
+        for (cc = 0; cc < chips.length; cc++) { chips[cc].style.transform = ''; chips[cc].style.zIndex = ''; }
+        var col = startHere(), bb = col ? col.querySelector('.fb-band[data-fb="' + bl.id + '"]') : null;
+        if (bb) { bb.style.transform = ''; bb.style.zIndex = ''; }
+        if (col) col.classList.remove('fb-xdrag');
+        if (pq && fbPend === pq) pendChips(pq, true);   /* card 169: still waiting on its question - its tasks stay with it */
       }
       /* CARD 168, operator 2026-12-17: "the focus session, when I move it to a different location it flickers
          fix it. mainly when going to the next day". This used to ask elementsFromPoint() for the column under
@@ -42533,78 +42967,118 @@ body[data-fb="on"] .fb-band { display: block; }
         if (!col) return;
         var iso2 = col.getAttribute('data-iso') || (col.dataset && col.dataset.iso);
         toIso = (iso2 && iso2 !== dayIso) ? iso2 : null;
-        dxCol = toIso ? Math.round(col.getBoundingClientRect().left - startCol.getBoundingClientRect().left) : 0;
+        var sc0 = startHere();
+        dxCol = (toIso && sc0) ? Math.round(col.getBoundingClientRect().left - sc0.getBoundingClientRect().left) : 0;
+      }
+      /* card 169: carried away from where it began. Its open question, if it had one, is closed for now - it is asked
+         again, for the whole change, when it is let go. A wobble that comes back leaves it open, and the click then does
+         what a click does. */
+      function awayNow() {
+        if (carriedAway) return;
+        carriedAway = true;
+        if (pq && fbPend === pq && pq.asking) { window.__fbScopeCancel = null; closePend(pq); }   /* v5: only its own question */
       }
       function move(ev) {
-        var dy = ev.clientY - startY;
+        /* card 169: a move with no button held means the release happened where the page could not see it (a system
+           overlay, an app switch): nothing was chosen, so nothing changes - it used to follow the bare pointer */
+        if (ev.buttons === 0 && (ev.pointerType === 'mouse' || ev.pointerType === 'pen')) { cancel(); return; }
+        lastEv = ev;
+        var sc1 = scrollerNow();
+        var dy = ev.clientY - startY + (sc1 ? sc1.scrollTop - scroll0 : 0);   /* card 169: in the grid, scrolled or not */
         if (!moved) {
           if (Math.abs(dy) < 4 && Math.abs(ev.clientX - startX) < 4) return;
           moved = true;
-          var b0 = liveBand(bl.id); if (b0) b0.className += ' fb-dragging';
+          dragging = true;                 /* card 169: carryShow closes the hand on the band being dragged */
+          activeDrag = carryShow;          /* card 169: and every redraw from now until let go puts the carry back */
+          /* card 169 (third review): a drag of anything but the copy waiting on a question gives that question up first,
+             as a click away does - before any hours are read, so nothing is moved into hours that are only drawn there */
+          if (fbPend && !pq) dropPend(false);
+          watchScroll(scrollerNow());
         }
-        var wasDx = dxCol;
+        armEdges(ev);
         dayUnder(ev);
-        if (dxCol !== wasDx) carryShow();
         var mins = Math.round((from0 + (dy / HOUR) * 60) / 15) * 15;
         mins = Math.max(0, Math.min(24 * 60 - span, mins));
         var trial = { from: fromMin(mins), to: fromMin(mins + span) };
-        if (trial.from === bl.from) return;
         if (toIso) {                       /* card 159: on another day only the hours move here */
-          bl.from = trial.from; bl.to = trial.to;
-          paint();
-          /* card 168: paint() made a fresh band - keep the "being dragged" look (closed hand) on the one carried */
-          var bx = startCol ? startCol.querySelector('.fb-band[data-fb="' + bl.id + '"]') : null;
-          if (bx) bx.className += ' fb-dragging';
+          /* card 169: ...and only the copy being carried; the session keeps its saved hours until it is let go, so a
+             weekly session's other days never move and nothing jumps when the pointer crosses back and forth. The drop
+             decides (moveSessionDay makes it a one-off there). */
+          cur = trial; awayNow();
           carryShow();
+          edge();
           return;
         }
-        var list = store() || [], i;
-        for (i = 0; i < list.length; i++) {
-          if (list[i] === bl) continue;
-          if (!sameWhen(list[i], bl, dayIso)) continue;
-          if (overlaps(trial, list[i])) {
-            fbHint('No room \u2014 that runs into ' + describeSession(list[i]),
-                   liveBand(bl.id));
-            return;
+        /* card 169: on its own day too, only the carried copy moves - the session is written when it is let go. A weekly
+           session's other days used to follow (and jump back at a crossing, or when "Just <day>" was chosen), and a save
+           or a sync in the middle of a drag stored hours nobody had chosen. */
+        if (trial.from !== cur.from) {
+          var list = store() || [], i, clash = null;
+          for (i = 0; i < list.length; i++) {
+            if (list[i] === bl || list[i].id === bl.id) continue;   /* v5: itself, even after a sync replaced it */
+            if (!sameWhen(list[i], bl, dayIso)) continue;
+            if (overlaps(trial, list[i])) { clash = list[i]; break; }
+          }
+          if (clash) {   /* card 169: the hint at the session (liveBand() is the hidden Day-view band - top-left corner) */
+            fbHint('No room \u2014 that runs into ' + describeSession(clash),
+                   (startHere() && startHere().querySelector('.fb-band[data-fb="' + bl.id + '"]')) || liveBand(bl.id), ev.clientY);
+          } else {
+            cur = trial;
           }
         }
-        bl.from = trial.from; bl.to = trial.to;
-        paint();
-        var b = liveBand(bl.id); if (b) b.className += ' fb-dragging';
+        if (cur.from !== base.from) awayNow();
         carryShow();
+        edge();
       }
-      function up() {
+      /* card 169: this drag changes nothing (refused, or the browser took it) - back to what was there before it: the
+         copy's open question as it was, or the session at its saved hours */
+      function backToBefore() {
+        if (pq) askAfterDrag(bl, pq.was, pq.now, dayIso, pq.shift);
+        else paint();
+      }
+      function up(ev) {
         document.removeEventListener('pointermove', move);
         document.removeEventListener('pointerup', up);
         document.removeEventListener('pointercancel', cancel);
-        var b = liveBand(bl.id);
-        if (b) b.className = b.className.replace(/ ?fb-dragging/g, '');
-        for (var cc = 0; cc < carried.length; cc++) { carried[cc].style.transform = ''; carried[cc].style.zIndex = ''; }
-        var bb0 = startCol ? startCol.querySelector('.fb-band[data-fb="' + bl.id + '"]') : null;
-        if (bb0) { bb0.style.transform = ''; bb0.style.zIndex = ''; }
-        if (startCol) startCol.classList.remove('fb-xdrag');
-        if (!moved) return;
+        endCarry();                        /* card 169 */
+        /* card 169: a click, or a wobble that came back: nothing was carried - the click does what a click does (the panel;
+           a click away gives up an open question) */
+        if (!moved || !carriedAway) return;
+        eatGestureClick();                 /* card 169: this drag's own click is not a click on anything */
+        var atY = (ev && typeof ev.clientY === 'number') ? ev.clientY : null;   /* v5: hints next to the pointer */
+        var shiftT = shiftNow(), total = mapNow();   /* card 169: where its tasks were shown - they land there */
         if (toIso) {                       /* card 159: dropped on another day */
-          var now0 = { from: bl.from, to: bl.to };
-          var clash = moveSessionDay(bl, dayIso, toIso, was, now0);
-          if (clash) {
-            bl.from = was.from; bl.to = was.to; paint();
-            fbHint('No room \u2014 that runs into ' + describeSession(clash) + ' on that day',
-                   (startCol && startCol.querySelector('.fb-band[data-fb="' + bl.id + '"]')) || liveBand(bl.id));
+          var now0 = { from: cur.from, to: cur.to };   /* card 169: the hours it was carried at */
+          /* v6 (fifth review): the session as it is in the data now - a sync mid-drag replaces the object, and the move
+             went to the old one while its tasks moved alone */
+          var blD = byIdFb(bl.id);
+          if (!blD || blD.from !== was.from || blD.to !== was.to) {
+            if (pq && fbPend === pq) fbPend = null;
+            redrawAll();
+            fbHint('This session was changed meanwhile \u2014 your move was not saved', bandOn(bl.id, dayIso), atY);
             return;
           }
+          var clash = moveSessionDay(blD, dayIso, toIso, was, now0, total,
+                                     pq ? function (it) { return pendHolds(pq, it.n.id, it.start); } : null);   /* v6 */
+          if (clash) {
+            backToBefore();
+            fbHint('No room \u2014 that runs into ' + describeSession(clash) + ' on that day',
+                   (startHere() && startHere().querySelector('.fb-band[data-fb="' + bl.id + '"]')) || liveBand(bl.id), atY);
+            return;
+          }
+          if (pq && fbPend === pq) fbPend = null;      /* card 169: its question is settled - this day became a one-off */
           save(); paint();
           if (window.renderAll) window.renderAll();
           return;
         }
-        if (bl.from !== was.from) {          /* card 159b: the start day's check, always */
+        if (cur.from !== was.from || cur.to !== was.to) {   /* card 159b: the start day's check, always (card 169: carried hours) */
           var lst = store() || [], q2;
           for (q2 = 0; q2 < lst.length; q2++) {
-            if (lst[q2] === bl || !sameWhen(lst[q2], bl, dayIso)) continue;
-            if (overlaps({ from: bl.from, to: bl.to }, lst[q2])) {
-              bl.from = was.from; bl.to = was.to; paint();
+            if (lst[q2] === bl || lst[q2].id === bl.id || !sameWhen(lst[q2], bl, dayIso)) continue;
+            if (overlaps({ from: cur.from, to: cur.to }, lst[q2])) {
+              backToBefore();
               fbHint('No room \u2014 that runs into ' + describeSession(lst[q2]),
-                     (startCol && startCol.querySelector('.fb-band[data-fb="' + bl.id + '"]')) || liveBand(bl.id));
+                     (startHere() && startHere().querySelector('.fb-band[data-fb="' + bl.id + '"]')) || liveBand(bl.id), atY);
               return;
             }
           }
@@ -42614,26 +43088,35 @@ body[data-fb="on"] .fb-band { display: block; }
            the whole week. The feature for change which days is not there at all."
            Right - the question was only ever wired to the editor's time spinner. Dragging
            a session wrote straight through. Ask here, once the drag is finished. */
-        askAfterDrag(bl, was, { from: bl.from, to: bl.to }, dayIso);
-        /* CARD 164: a weekly session asks "Just <day> / Every week" before anything is written, so nothing
-           redraws while it asks - and the chips were put back above. Keep the session's tasks drawn where the
-           drag put them, inside it, for as long as the question is open. The answer (redrawAll) and a click
-           away (__fbScopeCancel -> renderAll) both redraw every chip from the data, replacing these. */
-        if (document.querySelector('.fb-scope[data-fb-scope="' + bl.id + '"]')) carryShow();
+        /* card 169: nothing was written while it was carried. A one-off takes its new hours now; a weekly one keeps its
+           saved hours until "Just <day>" / "Every week" is answered, and only this copy is drawn at the new ones */
+        askAfterDrag(bl, was, { from: cur.from, to: cur.to }, dayIso, shiftT);
       }
       function cancel() {   /* card 158: the browser took the gesture (touch scroll) */
         document.removeEventListener('pointermove', move);
         document.removeEventListener('pointerup', up);
         document.removeEventListener('pointercancel', cancel);
-        for (var cc = 0; cc < carried.length; cc++) { carried[cc].style.transform = ''; carried[cc].style.zIndex = ''; }
-        var bb1 = startCol ? startCol.querySelector('.fb-band[data-fb="' + bl.id + '"]') : null;
-        if (bb1) { bb1.style.transform = ''; bb1.style.zIndex = ''; }
-        if (startCol) startCol.classList.remove('fb-xdrag');
-        if (moved) { bl.from = was.from; bl.to = was.to; paint(); }
+        endCarry();                        /* card 169 */
+        if (moved && carriedAway) backToBefore();
       }
       document.addEventListener('pointermove', move);
       document.addEventListener('pointerup', up);
       document.addEventListener('pointercancel', cancel);
+    });
+    /* card 169: a press on the session's body is the start of a move and nothing else. The browser also started a
+       TEXT SELECTION there - the "FOCUS" label went blue and blinked off and on at every 15-minute step, because each
+       step redraws the band - and when the first step slid one of its tasks under the press point it started a native
+       drag of that TASK instead (measured on 23:02: dragstart on the task, pointercancel on the session, and only the
+       task landed on the other day, at a new time). Cancelling the press's default stops both. The strip's click still
+       opens the panel; the edges keep their own handler. */
+    band.addEventListener('mousedown', function (e) {
+      if (e.button !== 0 || inGrip(e.target)) return;
+      e.preventDefault();
+      /* ...but a press here still does what a press anywhere else does: whatever had the keyboard loses it (a text field,
+         a button - Space on a focused button used to toggle it after a drag) and a selection on the page is cleared */
+      var ae = document.activeElement;
+      if (ae && ae !== document.body && !band.contains(ae) && ae.blur) { try { ae.blur(); } catch (x) { } }
+      try { var sl0 = window.getSelection(); if (sl0 && sl0.rangeCount) sl0.removeAllRanges(); } catch (x) { }
     });
   }
 
@@ -42641,8 +43124,13 @@ body[data-fb="on"] .fb-band { display: block; }
     grip.addEventListener('pointerdown', function (e) {
       e.preventDefault();
       e.stopPropagation();
+      /* card 169: a press on an edge does what a press anywhere else does - whatever had the keyboard lets go of it (Space on
+         a focused button toggled it after a pull, typing went on into the search field) and a selection is cleared */
+      var ae = document.activeElement, own = grip.parentNode;
+      if (ae && ae !== document.body && !(own && own.contains && own.contains(ae)) && ae.blur) { try { ae.blur(); } catch (x) { } }
+      try { var sl0 = window.getSelection(); if (sl0 && sl0.rangeCount) sl0.removeAllRanges(); } catch (x) { }
       var startY = e.clientY;
-      var was = { from: bl.from, to: bl.to };     /* where this drag began */
+      var gcol = grip.closest ? grip.closest('.tgcol') : null;
       var dayIso = (function (el) {
         var n = el;
         while (n && n !== document.body) {
@@ -42652,45 +43140,126 @@ body[data-fb="on"] .fb-band { display: block; }
         }
         return null;
       })(grip);
-      var start = toMin(bl[key]);
+      /* card 169: hints at the session - the grip and liveBand() (the hidden Day-view band) put them in the top-left
+         corner. A full redraw (a sync) builds new columns, so this day's is found again. */
+      function gAnchor() {
+        if (!(gcol && gcol.isConnected)) {
+          var cs = document.querySelectorAll('.tgcol'), k;
+          gcol = null;
+          for (k = 0; k < cs.length; k++) {
+            if ((cs[k].getAttribute('data-iso') || (cs[k].dataset && cs[k].dataset.iso)) === dayIso &&
+                cs[k].getBoundingClientRect().height > 0) { gcol = cs[k]; break; }
+          }
+        }
+        return (gcol && gcol.querySelector('.fb-band[data-fb="' + bl.id + '"]')) || liveBand(bl.id) || grip;
+      }
+      /* CARD 169 (third review): the copy waiting on its "Just / Every week" question has its edge pulled from where it is
+         DRAWN - it used to start from the saved hours, an hour away - and is asked again, for the whole change */
+      var pq = isPend(bl, dayIso) ? fbPend : null;
+      var was = pq ? pq.was : { from: bl.from, to: bl.to };     /* its saved hours - what a question changes FROM */
+      var base = pq ? { from: pq.now.from, to: pq.now.to } : { from: bl.from, to: bl.to };   /* where this pull began, as drawn */
+      var shift0 = pq ? (pq.shift || 0) : 0;            /* v5: a pull moves no task - only what earlier drags moved */
+      var start = toMin(base[key]), mine = null;
       var HOUR = (window.TG && window.TG.HOUR_PX) ? window.TG.HOUR_PX : 60;
+      /* v5 (fourth review): the pulled edge follows the grid when it is scrolled under the held pointer (a wheel), as a drag
+         of the session does - it used to stay where it was and come apart from the pointer by the scrolled distance */
+      var gsc = (function (n) {
+        while (n && n !== document.body) {
+          var cs0 = getComputedStyle(n);
+          if (/(auto|scroll)/.test(cs0.overflowY) && n.scrollHeight > n.clientHeight + 4) return n;
+          n = n.parentNode;
+        }
+        return null;
+      })(gcol), gscroll0 = gsc ? gsc.scrollTop : 0, gLast = null;
+      function gScrolled() { if (gLast) move(gLast); }
+      if (gsc) gsc.addEventListener('scroll', gScrolled, { passive: true });
+      function gUnwatch() { if (gsc) gsc.removeEventListener('scroll', gScrolled); }
+      /* v6 (fifth review): a full redraw (a sync) builds a new grid - the edge follows ITS scroll (it keeps the old one's
+         position), instead of jumping back by the distance scrolled */
+      function gScroller() {
+        if (gsc && gsc.isConnected) return gsc;
+        var a = gAnchor(), n = (a && a.closest) ? a.closest('.tgcol') : null;
+        while (n && n !== document.body) {
+          var cs1 = getComputedStyle(n);
+          if (/(auto|scroll)/.test(cs1.overflowY) && n.scrollHeight > n.clientHeight + 4) break;
+          n = n.parentNode;
+        }
+        if (n && n !== document.body && n !== gsc) {
+          gUnwatch(); gsc = n; gsc.addEventListener('scroll', gScrolled, { passive: true });
+        }
+        return (gsc && gsc.isConnected) ? gsc : null;
+      }
       function move(ev) {
-        var dy = ev.clientY - startY;
+        /* card 169: a move with no button held - the release happened where the page could not see it: nothing changes */
+        if (ev.buttons === 0 && (ev.pointerType === 'mouse' || ev.pointerType === 'pen')) { cancel(); return; }
+        gLast = ev;
+        var gs1 = gScroller();
+        var dy = ev.clientY - startY + (gs1 ? gs1.scrollTop - gscroll0 : 0);
         var mins = start + (dy / HOUR) * 60;
         mins = Math.round(mins / 15) * 15;
-        var trial = { from: bl.from, to: bl.to };
+        var trial = { from: base.from, to: base.to };
         trial[key] = fromMin(mins);
+        if (!mine) {
+          if (trial[key] === base[key]) return;          /* not pulled yet - a press and let go is a click */
+          /* card 169: pulling the edge of the copy waiting on its question closes that question for now (asked again when
+             let go); pulling anything else gives an open question up first, as a click away does - before any hours are
+             read. From here only THIS copy is drawn at the hours being pulled: nothing is written until it is let go, and
+             a weekly session's other days no longer stretch along until "Just <day>" / "Every week" is answered. */
+          if (pq && fbPend === pq) { window.__fbScopeCancel = null; closePend(pq); mine = pq; }   /* v5: only its own question */
+          else {
+            if (fbPend) dropPend(false);
+            mine = fbPend = { bl: bl, iso: dayIso, was: was, now: { from: base.from, to: base.to }, shift: shift0, map: null,
+                              starts: {}, asking: false, pop: null };
+          }
+        }
+        if (fbPend !== mine) return;                     /* given up meanwhile */
         if (toMin(trial.from) + 15 > toMin(trial.to)) {
           fbHint(key === 'to' ? 'The end has to stay after the start'
-                              : 'The start has to stay before the end', grip);
+                              : 'The start has to stay before the end', gAnchor(), ev.clientY);
           return;
         }
         var list = store() || [], i;
         for (i = 0; i < list.length; i++) {
-          if (list[i] === bl) continue;
+          if (list[i] === bl || list[i].id === bl.id) continue;   /* v5: itself, even after a sync replaced it */
           if (!sameWhen(list[i], bl, dayIso)) continue;
           if (overlaps(trial, list[i])) {
             fbHint('No room \u2014 that runs into ' + describeSession(list[i]),
-                 liveBand(bl.id) || grip);
+                 gAnchor(), ev.clientY);                 /* v5: next to the pointer, not over the page header */
             return;
           }
         }
-        bl[key] = trial[key];
+        mine.now = { from: trial.from, to: trial.to };
+        mine.map = shiftMap(was, mine.now, shift0);      /* v5: its tasks kept inside the hours it is pulled to */
         paint();
       }
       function up() {
         document.removeEventListener('pointermove', move);
         document.removeEventListener('pointerup', up);
+        document.removeEventListener('pointercancel', cancel);
+        gUnwatch();
+        if (!mine) return;                               /* never pulled: a click (a click away gives up an open question) */
+        if (fbPend !== mine) { paint(); return; }
+        eatGestureClick();                               /* card 169: this pull's own click is not a click away */
         /* 2026-09-08: save() re-renders the day column, which throws the bands away, and
            that render path is not one of the ones paint() is hooked to - so the session
            vanished from the day view the moment you let go and only came back on the next
            full render. Measured: dayView bands 0 after a drop, 1 after a renderAll. Paint
            AFTER saving, not before. */
         /* 2026-09-18: and ask which days this was meant for - see askAfterDrag. */
-        askAfterDrag(bl, was, { from: bl.from, to: bl.to }, dayIso);
+        askAfterDrag(bl, was, { from: mine.now.from, to: mine.now.to }, dayIso, shift0);
+      }
+      function cancel() {   /* card 169: the browser took the gesture, or its release was lost - nothing changes */
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+        document.removeEventListener('pointercancel', cancel);
+        gUnwatch();
+        if (!mine) return;
+        if (pq && mine === pq) askAfterDrag(bl, pq.was, base, dayIso, shift0);   /* back to its open question, as it was */
+        else { if (fbPend === mine) fbPend = null; paint(); }
       }
       document.addEventListener('pointermove', move);
       document.addEventListener('pointerup', up);
+      document.addEventListener('pointercancel', cancel);
     });
   }
 
@@ -42723,10 +43292,14 @@ body[data-fb="on"] .fb-band { display: block; }
       if (!f || !f.node) continue;
       var st = carryStart(f.node, iso), j;   /* card 157/158 */
       if (st === null) continue;
+      /* card 169: a copy waiting on its question is drawn at its new hours, its tasks where it took them (v5: a task moved
+         by hand since is where it was put) */
+      if (fbPend && iso === fbPend.iso && pendHolds(fbPend, id, st)) st = pendMap(fbPend)(st);
       for (j = 0; j < list.length; j++) {
         var bl = list[j];
         if (!appliesTo(bl, iso)) continue;
-        if (st < toMin(bl.from) || st >= toMin(bl.to)) continue;
+        var hh = shownHours(bl, iso);
+        if (st < toMin(hh.from) || st >= toMin(hh.to)) continue;
         el.className += ' fb-inside';
         el.style.setProperty('--fb-w', el.style.width || '100%');   /* card 171: its slot, for the 6 px right gap */
         break;
@@ -42760,12 +43333,15 @@ body[data-fb="on"] .fb-band { display: block; }
         var f = window.findNode(id);
         if (!f || !f.node || !f.node.time) return;
         var st = toMin(f.node.time);
+        var cs0 = (fbPend && iso === fbPend.iso) ? carryStart(f.node, iso) : null;   /* card 169 (v5: unless moved by hand since) */
+        if (cs0 !== null && pendHolds(fbPend, id, cs0)) st = pendMap(fbPend)(cs0);
         var j;
         for (j = 0; j < list.length; j++) {
           var bl = list[j];
           if (!bl.branchId) continue;             /* owns nothing, flags nothing */
           if (!appliesTo(bl, iso)) continue;
-          if (st < toMin(bl.from) || st >= toMin(bl.to)) continue;
+          var hh = shownHours(bl, iso);           /* card 169: the hours drawn */
+          if (st < toMin(hh.from) || st >= toMin(hh.to)) continue;
           /* a curated session shows ONLY what was ticked, so anything else in
              its hours is simply not its business - no warning mark. */
           if (fbMembers(bl)[id]) return;             /* belongs here */
@@ -43153,7 +43729,7 @@ body[data-fb="on"] .fb-band { display: block; }
         var t = document.createElement('input');
         t.type = 'time';
         t.value = bl[key];
-        t.addEventListener('change', function () { bl[key] = t.value; save(); paint(); });
+        t.addEventListener('change', function () { if (fbPend) dropPend(false); bl[key] = t.value; save(); paint(); });   /* card 169 */
         r.appendChild(t);
         return;
       }
@@ -43170,12 +43746,20 @@ body[data-fb="on"] .fb-band { display: block; }
         for (i = 0; i < list.length; i++) {
           if (list[i] === bl) continue;
           if (!sameWhen(list[i], bl, dIso)) continue;
-          if (overlaps(trial, list[i])) {
-            fbHint('No room \u2014 that runs into ' + describeSession(list[i]));
+          /* CARD 169 (fourth and fifth reviews): a dragged copy waiting on its "Just / Every week" question is drawn at hours
+             it does not have yet - this dial may run into neither those nor its saved ones, whichever the answer is */
+          var pw = (fbPend && fbPend.bl.id === list[i].id && fbPend.iso === dIso) ? fbPend.now : null;
+          if (overlaps(trial, list[i]) || (pw && overlaps(trial, pw))) {
+            fbHint('No room \u2014 that runs into ' + describeSession((pw && overlaps(trial, pw) && !overlaps(trial, list[i]))
+                   ? { name: list[i].name, from: pw.from, to: pw.to } : list[i]));
             return;
           }
         }
         if (v === bl[key]) { return; }
+        /* CARD 169: and only once this change goes ahead - this session's own drag question is given up first (the panel
+           works from the saved hours; the copy used to stay drawn an hour off), and so is any other when this dial will ask
+           its own question (one question at a time). Another session's one-off change leaves it open. */
+        if (fbPend && (fbPend.bl.id === bl.id || (repeats(bl) && dIso))) dropPend(false);
         var cPlan = carryPlan(bl, dIso, { from: bl.from, to: bl.to }, trial); /* card 157 */
         askScope(bl, dIso, pop, function (target) {
           target[key] = v; carryApply(cPlan, target === bl); save(); redrawAll();   /* card 164 */
