@@ -7834,7 +7834,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-18 23:28 TEST</span>
+    <span id="buildStamp">build 2026-12-18 23:36 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -40642,9 +40642,10 @@ body[data-fb="on"] .fb-band { display: block; }
   height: 2px; margin-left: -17px; border-radius: 2px; background: currentColor; opacity: 0; }
 .fb-band:hover .fb-grip:before { opacity: .55; }
 /* card 170, operator 2026-12-18: "I want something on the bottom of it, to show visible that it's the end of it" -
-   option C: a solid 2 px line in the session's own colour (set in paint()), inside the band's 3 px gap like the top
-   strip. No pointer events: the bottom grip under it still takes the pull. */
-.fb-band .fb-end { position: absolute; left: 0; right: 0; bottom: 3px; height: 2px; border-radius: 0 0 8px 0;
+   option A ("make A live", replacing option C's 2 px line): a bar like the top FOCUS strip - the same colour (set in
+   paint()), half its height, no words - inside the band's 3 px gap. No pointer events: the bottom grip under it still
+   takes the pull. */
+.fb-band .fb-end { position: absolute; left: 0; right: 0; bottom: 3px; height: 9px; border-radius: 0 0 8px 0;
   pointer-events: none; z-index: 2; }
 .tgevent.fb-bad { outline: 1px solid rgba(217,140,43,.55); }
 .fb-flag { color: #d98c2b; font-size: 10px; margin-left: 5px; cursor: pointer; }
@@ -41979,9 +41980,9 @@ body[data-fb="on"] .fb-band { display: block; }
           nm.textContent = bl.name || 'Focus';
           strip.appendChild(nm);
           band.appendChild(strip);
-          var endl = document.createElement('div');   /* card 170: the session's end, in its own colour */
+          var endl = document.createElement('div');   /* card 170 (option A): the session's end, like its top strip */
           endl.className = 'fb-end';
-          endl.style.backgroundColor = c;
+          endl.style.backgroundColor = hexA(c, 0.20);
           band.appendChild(endl);
           (function (b) {
             strip.addEventListener('click', function (e) {
