@@ -7762,7 +7762,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-18 23:36</span>
+    <span id="buildStamp">build 2026-12-19 11:16</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -42572,6 +42572,7 @@ body[data-fb="on"] .fb-band { display: block; }
         if (!appliesTo(bl, iso)) continue;
         if (st < toMin(bl.from) || st >= toMin(bl.to)) continue;
         el.className += ' fb-inside';
+        el.style.setProperty('--fb-w', el.style.width || '100%');   /* card 171: its slot, for the 6 px right gap */
         break;
       }
     }
@@ -44188,6 +44189,10 @@ function buildCompactTime(initHHMM, onPick, onCancel) {
   padding-left: 10px !important;
   margin-left: 6px !important;
   margin-right: 6px !important;
+  /* card 171, operator 2026-12-19: "not touching the line just as the left side of the task". The right margin above
+     never shrank the box (its width is an inline % of the column), so it ran 4-6 px past the session's right edge.
+     --fb-w is that inline width, handed over by markInside(); 12 px off it = 6 px each side. */
+  width: calc(var(--fb-w, 100%) - 12px) !important;
 }
 /* a flagged stranger keeps its amber edge - that mark still has to read */
 :root body[data-fb="on"] #dayView .tgevent.fb-inside.fb-bad,
