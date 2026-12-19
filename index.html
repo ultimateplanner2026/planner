@@ -7762,7 +7762,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-19 11:57</span>
+    <span id="buildStamp">build 2026-12-19 12:58</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -50663,6 +50663,55 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     return ('0' + d.getHours()).slice(-2) + ':' +
            ('0' + d.getMinutes()).slice(-2);
   };
+
+  /* ===================================================================== CARD 173
+     2026-12-19, operator: "the tasks inside the focus box i did it until 12:05 and its not showing too?"
+     A snooze ended and nothing redrew the calendar, so its tasks stayed hidden (the session's box came back with the
+     minute painter, its tasks did not). Wake up at the earliest snooze end, redraw once if anything woke, re-arm. */
+  var wakeTimer = null, asleep = {};
+  function scanAsleep() {
+    var out = { ids: {}, next: null }, today = todayStr(), now = new Date();
+    function look(n, key) {
+      if (!n || !n.snooze || String(n.snooze.d) !== today || !n.snooze.t || !active(n)) return;
+      out.ids[key] = 1;
+      var p = String(n.snooze.t).split(':'), end = new Date(now.getTime());
+      end.setHours(parseInt(p[0], 10) || 0, parseInt(p[1], 10) || 0, 0, 0);
+      var ms = end.getTime() - now.getTime();
+      if (out.next === null || ms < out.next) out.next = ms;
+    }
+    var D = window.Store && window.Store.data;
+    if (!D) return out;
+    (function walk(a) {
+      for (var i = 0; i < (a || []).length; i++) { if (a[i]) { look(a[i], 'n:' + a[i].id); walk(a[i].children); } }
+    })(D.tree);
+    var fb = D.focusBlocks || [], j;
+    for (j = 0; j < fb.length; j++) if (fb[j]) look(fb[j], 'fb:' + fb[j].id);
+    return out;
+  }
+  function armWake() {
+    if (wakeTimer) { clearTimeout(wakeTimer); wakeTimer = null; }
+    var sc = scanAsleep();
+    asleep = sc.ids;
+    if (sc.next !== null) wakeTimer = setTimeout(wakeCheck, Math.max(500, sc.next + 1000));
+  }
+  function wakeCheck() {
+    var sc = scanAsleep(), k, woke = false;
+    for (k in asleep) { if (asleep.hasOwnProperty(k) && !sc.ids[k]) { woke = true; break; } }
+    if (woke && typeof window.renderAll === 'function') { try { window.renderAll(); } catch (e) {} }
+    armWake();
+  }
+  window.__snoozeWake = { arm: armWake, check: wakeCheck, scan: scanAsleep };
+  var baseSet = window.__snoozeSet;
+  window.__snoozeSet = function () { var r = baseSet.apply(this, arguments); try { armWake(); } catch (e) {} return r; };
+  (function hook() {
+    if (!window.Store || typeof window.Store.onChange !== 'function') { setTimeout(hook, 200); return; }
+    window.Store.onChange(function () { try { armWake(); } catch (e) {} });
+    armWake();
+  })();
+  /* a phone freezes timers while the planner is in the background - catch up the moment it is back */
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) wakeCheck(); });
+  window.addEventListener('focus', function () { wakeCheck(); });
+  window.addEventListener('pageshow', function () { wakeCheck(); });
 })();
 </script>
 <script>
