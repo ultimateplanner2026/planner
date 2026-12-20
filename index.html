@@ -5376,6 +5376,28 @@ body[data-bb="settings"] .tree-toolbar { visibility: hidden; }
 #settingsPane .sp-row .chev { margin-left: auto; color: #4b5563; font-size: 17px; }
 #settingsPane .sp-row .hint + .chev { margin-left: 9px; }
 #settingsPane .sp-row.danger { color: #d96a6a; }
+/* CARD 177 - the Snoozed popup. Its cards borrow the Setting window's look (raised card, icon tile, grey line under the
+   name); everything is scoped to #snzPop so the Setting window itself is untouched. Three columns - icon | name + line |
+   "back 3:15 PM" over "Wake" - so a long name wraps in its own column and never pushes the time onto a line of its own. */
+#snzPop .snz-group { padding: 6px 2px 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .09em;
+  text-transform: uppercase; color: #6b7280; }
+#snzPop .snz-row + .snz-group, #snzPop .snz-none + .snz-group { padding-top: 12px; }
+#snzPop .snz-row { display: flex; align-items: center; width: 100%; padding: 14px 15px; margin: 0 0 10px;
+  background: linear-gradient(180deg, #262a33 0%, #1f232a 100%); border: 1px solid #333945; border-radius: 13px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.045);
+  color: #e6e8ec; font: inherit; font-size: 15.5px; text-align: left; cursor: pointer; }
+#snzPop .snz-row:hover { border-color: #3d4452; }
+#snzPop .snz-row:active { background: #22262e; }
+#snzPop .snz-ico { flex: 0 0 auto; width: 30px; height: 30px; margin-right: 12px; display: inline-flex;
+  align-items: center; justify-content: center; border-radius: 9px; background: rgba(94,106,210,.14);
+  color: #7c8cf0; font-size: 15px; }
+#snzPop .snz-mid { flex: 1 1 auto; min-width: 0; }
+#snzPop .snz-nm { overflow-wrap: anywhere; line-height: 1.3; }
+#snzPop .snz-sub { color: #8a8f98; font-size: 12.5px; margin-top: 3px; }
+#snzPop .snz-side { flex: 0 0 auto; margin-left: 12px; text-align: right; line-height: 1.35; }
+#snzPop .snz-back { display: block; color: #6b7280; font-size: 12.5px; white-space: nowrap; }
+#snzPop .snz-wake { display: block; color: #7c8cf0; font-size: 12.5px; font-weight: 600; margin-top: 2px; }
+#snzPop .snz-none { color: #6b7280; font-size: 13px; padding: 2px 2px 10px; }
 
 /* BUG 9 (operator) - the typing fix flickers.
    Restoring the caret after a redraw repaints the row, which reads as a flash.
@@ -7762,7 +7784,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-19 19:24</span>
+    <span id="buildStamp">build 2026-12-20 15:30</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -39759,6 +39781,17 @@ body[data-habits-left="1"] #habitsLeft {
       if (window.renderTree) window.renderTree();
     });
 
+    /* CARD 177, operator 2026-12-20: "add another 2 button there to show snoozed tasks and focus session". Both open the
+       one Snoozed popup (sessions and tasks in separate sections); the row pressed puts its section first. The count is
+       what is asleep right now - a snooze ends at midnight, so most mornings it reads "none". */
+    if (typeof window.__showSnoozed === 'function') {
+      var zz = { sessions: 0, tasks: 0 };
+      try { if (window.__snoozedNow) zz = window.__snoozedNow(); } catch (e) {}
+      row('Snoozed tasks', zz.tasks ? String(zz.tasks) : 'none', function () { window.__showSnoozed('tasks'); });
+      row('Snoozed focus sessions', zz.sessions ? String(zz.sessions) : 'none',
+          function () { window.__showSnoozed('sessions'); });
+    }
+
     /* ---- group 2: CALENDAR, a view rather than a setting -------------------
        CARD 95: the Calendar tab left the bottom bar and the operator said "I
        will put the calendar tap in the setting on the priority tree". This is
@@ -41489,6 +41522,145 @@ body[data-fb="on"] .fb-band { display: block; }
     }, window.scrollX + r.left, window.scrollY + r.bottom + 4);
   }
   window.__fbSessionMenu = { snoozed: sessionSnoozed, snooze: snoozeSession, reschedule: rescheduleSession };
+
+  /* ===================================================================== CARD 177
+     2026-12-20, operator: "add another 2 button there to show snoozed tasks and focus session", "a pop up in the middle of
+     a screen that separate focus session from tasks". A snooze is today only, so this lists what is asleep RIGHT NOW. */
+  function snoozeDay(bl) { return (bl && bl.snooze && bl.snooze.on) || (window.todayISO && window.todayISO()); }
+  function asleepSessions() {
+    var list = store() || [], out = [], i;
+    for (i = 0; i < list.length; i++) if (list[i] && sessionSnoozed(list[i], snoozeDay(list[i]))) out.push(list[i]);
+    return out;
+  }
+  /* the snoozed tasks a session holds that day - the ones its snooze put to sleep */
+  function asleepMembers(bl) {
+    var mem = carryMembers(bl, snoozeDay(bl), { from: bl.from, to: bl.to }), out = [], i;
+    for (i = 0; i < mem.length; i++) {
+      var n = mem[i].n;
+      if (!mem[i].ev && n && !n.done && window.__snoozeActive && window.__snoozeActive(n)) out.push(n);
+    }
+    return out;
+  }
+  function asleepTasks(skip) {
+    var out = [], D = window.Store && window.Store.data;
+    (function walk(a) {
+      for (var i = 0; i < (a || []).length; i++) {
+        var n = a[i];
+        if (!n) continue;
+        if (!n.done && !skip[n.id] && window.__snoozeActive && window.__snoozeActive(n)) out.push(n);
+        walk(n.children);
+      }
+    })(D && D.tree);
+    return out;
+  }
+  function asleepNow() {
+    var ss = asleepSessions(), held = {}, i, j;
+    for (i = 0; i < ss.length; i++) {
+      var m = asleepMembers(ss[i]);
+      ss[i] = { bl: ss[i], n: m.length };
+      for (j = 0; j < m.length; j++) held[m[j].id] = 1;
+    }
+    return { sessions: ss, tasks: asleepTasks(held) };   /* a session's own tasks are counted under it, not listed twice */
+  }
+  /* wake a session NOW, with every task it put to sleep - and the sessions stacked on the same spot that day, which its
+     snooze put to sleep too (card 175), so the box you see comes back whole */
+  function wakeSession(bl) {
+    bl = liveSession(bl);
+    if (!bl || !bl.snooze) return;
+    var iso = snoozeDay(bl), list = store() || [], stack = [bl], i, k;
+    for (i = 0; i < list.length; i++) {
+      var o = list[i];
+      if (o && o !== bl && sessionSnoozed(o, iso) && appliesTo(o, iso) && overlaps(o, bl)) stack.push(o);
+    }
+    for (k = 0; k < stack.length; k++) {
+      var m = asleepMembers(stack[k]);
+      for (i = 0; i < m.length; i++) if (window.__snoozeClear) window.__snoozeClear(m[i].id);
+      try { delete stack[k].snooze; } catch (e) { stack[k].snooze = undefined; }   /* delete, never null (see __snoozeClear) */
+    }
+    save(); redrawAll();
+  }
+  window.__snoozedNow = function () {
+    var a = asleepNow();
+    return { sessions: a.sessions.length, tasks: a.tasks.length };
+  };
+
+  function snzH12(hm, mins) {
+    var p = String(hm || '').split(':'), h = parseInt(p[0], 10), m = p[1] || '00';
+    if (isNaN(h)) return '';
+    return ((h % 12) || 12) + (mins || m !== '00' ? ':' + m : '') + (h >= 12 ? ' PM' : ' AM');
+  }
+  function snzDay(iso) {
+    if (!iso) return '';
+    if (window.todayISO && iso === window.todayISO()) return 'Today';
+    var d = window.parseISO ? window.parseISO(iso) : new Date(iso + 'T00:00');
+    return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()] + ' ' +
+           ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()] + ' ' + d.getDate();
+  }
+  function snzFill(body, first) {
+    body.textContent = '';
+    var a = asleepNow();
+    function group(txt, n) {
+      var g = document.createElement('div'); g.className = 'snz-group'; g.textContent = txt + ' \u00b7 ' + n;
+      body.appendChild(g);
+    }
+    function none(txt) {
+      var e = document.createElement('div'); e.className = 'snz-none'; e.textContent = txt; body.appendChild(e);
+    }
+    function card(ico, name, sub, back, key, wake) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'snz-row';
+      b.setAttribute('data-snz', key);
+      b.title = 'Wake it now';
+      var i = document.createElement('span'); i.className = 'snz-ico'; i.textContent = ico; b.appendChild(i);
+      var mid = document.createElement('span'); mid.className = 'snz-mid';
+      var nm = document.createElement('div'); nm.className = 'snz-nm'; nm.textContent = name; mid.appendChild(nm);
+      var sb = document.createElement('div'); sb.className = 'snz-sub'; sb.textContent = sub; mid.appendChild(sb);
+      b.appendChild(mid);
+      var sd = document.createElement('span'); sd.className = 'snz-side';
+      var bk = document.createElement('span'); bk.className = 'snz-back'; bk.textContent = 'back ' + back; sd.appendChild(bk);
+      var wk = document.createElement('span'); wk.className = 'snz-wake'; wk.textContent = 'Wake'; sd.appendChild(wk);
+      b.appendChild(sd);
+      b.addEventListener('click', function (e) {
+        e.preventDefault();
+        try { wake(); } catch (err) {}
+        snzFill(body, first);                     /* the woken card leaves the list; the popup stays open */
+      });
+      body.appendChild(b);
+    }
+    function sessions() {
+      group('Focus sessions', a.sessions.length);
+      if (!a.sessions.length) { none('No focus session is snoozed.'); return; }
+      a.sessions.forEach(function (x) {
+        var bl = x.bl;
+        card('\u25EB', String(bl.name || '').trim() || 'Focus',
+             snzDay(snoozeDay(bl)) + ' \u00b7 ' + snzH12(bl.from) + '\u2013' + snzH12(bl.to) +
+             (x.n ? ' \u00b7 ' + x.n + ' task' + (x.n === 1 ? '' : 's') + ' inside' : ''),
+             snzH12(bl.snooze.t, true), 'fb:' + bl.id, function () { wakeSession(bl); });
+      });
+    }
+    function tasks() {
+      group('Tasks', a.tasks.length);
+      if (!a.tasks.length) { none('No task is snoozed.'); return; }
+      a.tasks.forEach(function (n) {
+        var when = [];
+        if (n.date) when.push(snzDay(n.date));
+        if (n.time) when.push(snzH12(n.time));
+        card('\u2713', String(n.title || n.name || '').trim() || 'Untitled', when.join(' \u00b7 ') || 'No date',
+             snzH12(n.snooze.t, true), 'n:' + n.id, function () {
+               if (window.__snoozeClear) window.__snoozeClear(n.id);
+               if (window.renderAll) window.renderAll();
+             });
+      });
+    }
+    if (first === 'tasks') { tasks(); sessions(); } else { sessions(); tasks(); }
+  }
+  /* first: 'sessions' | 'tasks' - the row you pressed puts its section first */
+  window.__showSnoozed = function (first) {
+    if (typeof window.showModal !== 'function') return;
+    var body = document.createElement('div');
+    body.id = 'snzPop';
+    snzFill(body, first);
+    window.showModal('Snoozed', body, [{ label: 'Close' }]);
+  };
 
   /* ===================================================================== CARD 164
      2026-12-15, operator, with a screenshot of the Week view: "the tasks that are within the focus session,
