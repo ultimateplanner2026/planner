@@ -7834,7 +7834,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-19 16:06 TEST</span>
+    <span id="buildStamp">build 2026-12-19 19:24 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -41502,7 +41502,9 @@ body[data-fb="on"] .fb-band { display: block; }
      exact things and features like the others", and "any tasks in the focus session would abide by whats on the
      overall session setting". */
   function sessionSnoozed(bl, iso) {        /* asleep on this day? snooze is today only, like a task's */
-    return !!(bl && bl.snooze && window.todayISO && iso === window.todayISO() &&
+    /* card 176: hidden on the day it was snoozed ON (`on`), not only on today - a box on another day used to stay while
+       its tasks went. A snooze from before this card has no `on` and keeps meaning today. */
+    return !!(bl && bl.snooze && window.todayISO && iso === (bl.snooze.on || window.todayISO()) &&
               window.__snoozeActive && window.__snoozeActive(bl));
   }
   /* card 174: the session as the planner holds it NOW. A box (and a menu opened from it) keeps the object it was drawn
@@ -41530,7 +41532,7 @@ body[data-fb="on"] .fb-band { display: block; }
         if (mem[i].ev || !n || n.done) continue;         /* events have no snooze; a done task is done */
         if (window.__snoozeSet) window.__snoozeSet(n.id, hhmm);
       }
-      sb.snooze = { d: window.todayISO(), t: hhmm };     /* the session sleeps to the same time */
+      sb.snooze = { d: window.todayISO(), t: hhmm, on: iso };   /* the session sleeps to the same time - on that day (card 176) */
     }
     save(); redrawAll();
   }
