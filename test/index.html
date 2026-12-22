@@ -7869,7 +7869,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-22 15:28 TEST</span>
+    <span id="buildStamp">build 2026-12-22 16:35 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -41367,6 +41367,8 @@ body[data-fb="on"] .fb-band { display: block; }
     } catch (x) { }
   };
   window.__fbOwnerOf = function (n, iso) { return fbOwnerOf(n, iso); };
+  /* the same session, by id: a gesture can hold a copy of it that a sync from the other device has since replaced (card 174) */
+  function fbIsOf(o, bl) { return !!(o && bl && o.id === bl.id); }
   /* once per planner: everything inside a session by the OLD clock rule is sealed there, so nothing you see changes */
   function fbMigrate() {
     var D = window.Store && window.Store.data;
@@ -41456,7 +41458,7 @@ body[data-fb="on"] .fb-band { display: block; }
         if (!n) continue;
         if (carryOnDay(n, iso)) {
           var st = carryStart(n, iso);
-          if (st !== null && fbOwnerOf(n, iso) === bl)          /* card 179: only what was dragged into it */
+          if (st !== null && fbIsOf(fbOwnerOf(n, iso), bl))     /* card 179: only what was dragged into it */
             out.push({ n: n, iso: iso, start: st, rep: carryHasRepeat(n) });
         }
         walk(n.children);
@@ -41467,7 +41469,7 @@ body[data-fb="on"] .fb-band { display: block; }
       var e = ev[k];
       if (!e || e.date !== iso || !e.time) continue;
       var es = toMin(e.time);
-      if (fbOwnerOf(e, iso, true) === bl) out.push({ n: e, iso: iso, start: es, ev: true });   /* card 179 */
+      if (fbIsOf(fbOwnerOf(e, iso, true), bl)) out.push({ n: e, iso: iso, start: es, ev: true });   /* card 179 */
     }
     return out;
   }
@@ -41547,7 +41549,7 @@ body[data-fb="on"] .fb-band { display: block; }
             if (n.date && n.date !== iso && n.date >= today && appliesTo(bl, n.date)) {
               var st = carryStart(n, n.date);   /* card 158: the drawn start, untimed included */
               if (st !== null)
-              if (fbOwnerOf(n, n.date) === bl)                   /* card 179 */
+              if (fbIsOf(fbOwnerOf(n, n.date), bl))              /* card 179 */
                 plan.wide.push({ n: n, iso: n.date, start: st, rep: false });
             }
           } else {
@@ -41564,7 +41566,7 @@ body[data-fb="on"] .fb-band { display: block; }
                                                   : (window.plannerRepeatMatches && window.plannerRepeatMatches(n, d));
               if (oc.shows !== true && !raw) continue;
               var st2 = (oc.shows === true && oc.time) ? toMin(oc.time) : s0;
-              var mine = appliesTo(bl, d) && fbOwnerOf(n, d) === bl;   /* card 179 */
+              var mine = appliesTo(bl, d) && fbIsOf(fbOwnerOf(n, d), bl);   /* card 179 */
               if (oc.shows === true && oc.time) { if (mine) own.push({ n: n, iso: d, start: st2, rep: true }); continue; }
               any = true;
               if (mine) plain.push({ n: n, iso: d, start: s0, rep: true }); else every = false;
@@ -41582,7 +41584,7 @@ body[data-fb="on"] .fb-band { display: block; }
     for (i = 0; i < ev.length; i++) {
       e2 = ev[i];
       if (!e2 || !e2.time || !e2.date || e2.date === iso || e2.date < today || !appliesTo(bl, e2.date)) continue;
-      if (fbOwnerOf(e2, e2.date, true) === bl)                  /* card 179 */
+      if (fbIsOf(fbOwnerOf(e2, e2.date, true), bl))             /* card 179 */
         plan.wide.push({ n: e2, iso: e2.date, start: toMin(e2.time), ev: true });
     }
     return plan;
