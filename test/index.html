@@ -5448,6 +5448,17 @@ body[data-bb="settings"] .tree-toolbar { visibility: hidden; }
 #settingsPane .sp-row .chev { margin-left: auto; color: #4b5563; font-size: 17px; }
 #settingsPane .sp-row .hint + .chev { margin-left: 9px; }
 #settingsPane .sp-row.danger { color: #d96a6a; }
+/* CARD 178 - a focus session's Delete box is the tasks' box; only the "Repeats every week" tag and the two lines to pick
+   from (option B, approved 2026-12-21) are new. Scoped to #fbDelBox. */
+#fbDelBox .fbdel-rep { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 9px;
+  background: rgba(94,106,210,.16); color: #8f9cf5; font-size: 11px; font-weight: 600; vertical-align: 1px; white-space: nowrap; }
+#fbDelBox .fbdel-ch { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+#fbDelBox .fbdel-opt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left;
+  border: 1px solid #333945; border-radius: 9px; background: #1f232a; color: #e6e8ec; font: inherit; font-size: 13px; cursor: pointer; }
+#fbDelBox .fbdel-opt.on { border-color: #d96a6a; background: rgba(217,106,106,.08); }
+#fbDelBox .fbdel-opt i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #6b7280; flex: none; box-sizing: border-box; }
+#fbDelBox .fbdel-opt.on i { border: 4px solid #d96a6a; }
+#fbDelBox .fbdel-opt small { display: block; color: #8a8f98; font-size: 11.5px; margin-top: 2px; }
 /* CARD 177 - the Snoozed popup. Its cards borrow the Setting window's look (raised card, icon tile, grey line under the
    name); everything is scoped to #snzPop so the Setting window itself is untouched. Three columns - icon | name + line |
    "back 3:15 PM" over "Wake" - so a long name wraps in its own column and never pushes the time onto a line of its own. */
@@ -7856,7 +7867,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-20 15:30 TEST</span>
+    <span id="buildStamp">build 2026-12-21 20:08 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -16072,6 +16083,8 @@ function surfaceArrivals() {
     menu.style.top = Math.round(y) + 'px';
     var items = sess ? [{ reschedule: true, today: { run: sess.today }, tomorrow: { run: sess.tomorrow },
                           open: { run: sess.pick } }, { snooze: true }]
+                         /* card 178: Delete, under a line, in red - as on a task's menu */
+                         .concat(sess.del ? [{ sep: true }, { label: 'Delete', kind: 'danger', run: sess.del }] : [])
                      : actions(id);
     /* 2026-10-11: the Skip entry returns null for an ordinary task, so the list can
        hold a hole. Drop any empty slot before anything reads it. */
@@ -16492,6 +16505,14 @@ function surfaceArrivals() {
       window.Store.save();
       window.renderAll();
       if (window.toast) window.toast('Restored "' + (entry.node.title || 'Untitled note') + '"', 'ok');
+      return;
+    }
+    /* card 178: a focus session, not a task - it goes back into the sessions, not the tree */
+    if (entry.sessionData) {
+      if (typeof window.__fbRestoreSession === 'function') window.__fbRestoreSession(entry.sessionData);
+      window.Store.save();
+      window.renderAll();
+      if (window.toast) window.toast('Restored "' + (entry.node.title || 'Focus session') + '"', 'ok');
       return;
     }
     var target = null;
@@ -41590,10 +41611,170 @@ body[data-fb="on"] .fb-band { display: block; }
       pick: function () {
         if (window.pickDateFor) window.pickDateFor(iso, function (to) { rescheduleSession(bl, iso, to, btn); });
       },
-      snooze: function (hhmm) { snoozeSession(bl, iso, hhmm); }
+      snooze: function (hhmm) { snoozeSession(bl, iso, hhmm); },
+      del: function () { askDeleteSession(bl, iso); }                              /* card 178 */
     }, window.scrollX + r.left, window.scrollY + r.bottom + 4);
   }
   window.__fbSessionMenu = { snoozed: sessionSnoozed, snooze: snoozeSession, reschedule: rescheduleSession };
+
+  /* ===================================================================== CARD 178
+     2026-12-21, operator: "put a delete button, just like how we have delete in tasks, and it will have the same exact ...
+     settings and whatever we had previously in other things." Its tasks: "Tasks stay". A weekly session: "it must show its
+     a repeated focus session" -> option B: two lines to pick from, then Delete.
+     The box is the tasks' Delete box (window.confirmRemoval's classes); it goes to Deleted, and Restore brings it back. */
+  function fbDelWeekday(iso) {
+    var d = window.parseISO ? window.parseISO(iso) : new Date(iso + 'T00:00');
+    return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()] + ' ' +
+           ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()] + ' ' + d.getDate();
+  }
+  function fbDelDays(bl) {
+    var names = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    var dd = (bl.days && bl.days.length) ? bl.days.slice().sort() : [0, 1, 2, 3, 4, 5, 6];
+    if (dd.join() === '0,1,2,3,4,5,6') return 'Every day';
+    if (dd.join() === '1,2,3,4,5') return 'Every Mon\u2013Fri';
+    return 'Every ' + dd.map(function (d) { return names[d]; }).join(', ');
+  }
+  /* the tasks the session holds on that day - they stay, the box says how many */
+  function fbDelHeld(bl, iso) {
+    if (!iso) return 0;
+    var mem = carryMembers(bl, iso, { from: bl.from, to: bl.to }), n = 0, i;
+    for (i = 0; i < mem.length; i++) if (!mem[i].ev && mem[i].n && !mem[i].n.done) n++;
+    return n;
+  }
+  function askDeleteSession(bl, iso) {
+    bl = liveSession(bl);
+    if (!bl) return;
+    if (typeof window.showModal !== 'function') { if (window.toast) window.toast('Cannot open the delete dialog.', 'err'); return; }
+    var list = store() || [], parent = null, i;
+    if (bl.date && bl.parentId) for (i = 0; i < list.length; i++) if (list[i] && list[i].id === bl.parentId) parent = list[i];
+    var root = bl.date ? parent : bl;                 /* the weekly session this box belongs to, if any */
+    var day = bl.date || iso || null;
+    var weekly = !!(root && day);
+    var name = String(bl.name || '').trim() || 'Focus';
+    var held = fbDelHeld(bl, day);
+
+    var body = document.createElement('div');
+    body.id = 'fbDelBox';
+    body.className = 'del-single';
+    var q = document.createElement('p');
+    q.textContent = 'Are you sure? This removes the focus session "' + name + '".';
+    body.appendChild(q);
+    var cnt = document.createElement('p');
+    cnt.className = 'del-count';
+    cnt.textContent = '1 item:';
+    body.appendChild(cnt);
+    var lst = document.createElement('div');
+    lst.className = 'del-list';
+    var it = document.createElement('div');
+    it.className = 'del-item';
+    var b = document.createElement('b');
+    b.textContent = name;
+    it.appendChild(b);
+    if (root) {
+      var rep = document.createElement('span');
+      rep.className = 'fbdel-rep';
+      rep.textContent = '\u21bb Repeats every week';
+      it.appendChild(rep);
+    }
+    lst.appendChild(it);
+    var meta = document.createElement('div');
+    meta.className = 'del-meta';
+    meta.textContent = (root ? fbDelDays(root) : (day ? fbDelWeekday(day) : '')) +
+      (root || day ? ' \u00b7 ' : '') + snzH12(bl.from) + '\u2013' + snzH12(bl.to) +
+      (day ? ' \u00b7 ' + held + ' task' + (held === 1 ? '' : 's') + ' inside' + (root ? ' that day' : '') : '');
+    lst.appendChild(meta);
+    body.appendChild(lst);
+
+    var choice = 'day';
+    if (weekly) {
+      var ch = document.createElement('div');
+      ch.className = 'fbdel-ch';
+      [['day', 'Just ' + fbDelWeekday(day), 'Only this day. Next week it is back as usual.'],
+       ['all', 'Every week', 'The whole repeating session, ' + fbDelDays(root).replace(/^Every/, 'every') + '.']
+      ].forEach(function (o) {
+        var opt = document.createElement('button');
+        opt.type = 'button';
+        opt.className = 'fbdel-opt' + (o[0] === choice ? ' on' : '');
+        opt.setAttribute('data-fbdel', o[0]);
+        opt.appendChild(document.createElement('i'));
+        var sp = document.createElement('span');
+        sp.textContent = o[1];
+        var sm = document.createElement('small');
+        sm.textContent = o[2];
+        sp.appendChild(sm);
+        opt.appendChild(sp);
+        opt.addEventListener('click', function (e) {
+          e.preventDefault(); e.stopPropagation();
+          choice = o[0];
+          var all = ch.querySelectorAll('.fbdel-opt'), k;
+          for (k = 0; k < all.length; k++) all[k].classList.toggle('on', all[k] === opt);
+        });
+        ch.appendChild(opt);
+      });
+      body.appendChild(ch);
+    }
+    var warn = document.createElement('p');
+    warn.className = 'del-warn';
+    warn.textContent = 'It will be moved to Deleted, where you can restore it.' +
+      (held ? ' Its ' + held + ' task' + (held === 1 ? '' : 's') + ' stay' + (held === 1 ? 's' : '') + ' on the calendar.' : '');
+    body.appendChild(warn);
+
+    window.showModal('Delete', body, [
+      { label: 'Cancel' },
+      { label: 'Delete', kind: 'danger', onClick: function () { deleteSession(bl, root, day, weekly ? choice : 'all'); } }
+    ]);
+    if (typeof window.__pinDialog === 'function') window.__pinDialog();
+  }
+  /* mode 'day': that day only (a weekly session skips it; a day broken out of one goes, and its parent skips it).
+     mode 'all': the session - a weekly one with every day broken out of it. What was removed is kept on the Deleted
+     entry, so Restore can put exactly that back. */
+  function deleteSession(bl, root, day, mode) {
+    bl = liveSession(bl);
+    if (root) root = liveSession(root);
+    var list = store() || [], kill = {}, rec = { removed: [], skipAdded: [] }, i, title;
+    var name = String(bl.name || '').trim() || 'Focus';
+    if (mode === 'day' && root && day) {
+      if (bl.date) kill[bl.id] = 1;
+      if (!root.skip || root.skip.indexOf(day) === -1) {
+        (root.skip || (root.skip = [])).push(day);
+        rec.skipAdded.push({ id: root.id, iso: day });
+      }
+      if (root.snooze && root.snooze.on === day) { try { delete root.snooze; } catch (e) { root.snooze = undefined; } }
+      title = '\u25eb ' + name + ' \u00b7 ' + fbDelWeekday(day) + ' only';
+    } else {
+      var top = root || bl;
+      kill[top.id] = 1;
+      for (i = 0; i < list.length; i++) if (list[i] && list[i].parentId === top.id) kill[list[i].id] = 1;
+      title = '\u25eb ' + name + ' \u00b7 focus session';
+    }
+    for (i = 0; i < list.length; i++) if (list[i] && kill[list[i].id]) rec.removed.push(JSON.parse(JSON.stringify(list[i])));
+    for (i = list.length - 1; i >= 0; i--) if (list[i] && kill[list[i].id]) list.splice(i, 1);
+    try {
+      if (typeof window.__trash === 'function') {
+        window.__trash().push({ node: { id: 'fbdel' + uid(), title: title, children: [] },
+                                sessionData: rec, parentId: null, index: 0, deletedAt: new Date().toISOString() });
+      }
+    } catch (e) {}
+    closeEditor();
+    save(); redrawAll();
+    if (window.toast) window.toast('Moved to Deleted', 'ok');
+  }
+  /* Restore (from Deleted): the session(s) come back as they were; a skipped day is un-skipped */
+  window.__fbRestoreSession = function (rec) {
+    if (!rec) return;
+    var list = store(), have = {}, i, k;
+    for (i = 0; i < list.length; i++) if (list[i]) have[list[i].id] = list[i];
+    for (i = 0; rec.removed && i < rec.removed.length; i++) {
+      var o = rec.removed[i];
+      if (o && !have[o.id]) { list.push(JSON.parse(JSON.stringify(o))); have[o.id] = 1; }
+    }
+    for (i = 0; rec.skipAdded && i < rec.skipAdded.length; i++) {
+      var sk = rec.skipAdded[i], r = have[sk.id];
+      if (r && r.skip && (k = r.skip.indexOf(sk.iso)) !== -1) r.skip.splice(k, 1);
+    }
+    save(); redrawAll();
+  };
+  window.__fbAskDelete = askDeleteSession;
 
   /* ===================================================================== CARD 177
      2026-12-20, operator: "add another 2 button there to show snoozed tasks and focus session", "a pop up in the middle of
@@ -44360,10 +44541,12 @@ body[data-fb="on"] .fb-band { display: block; }
     del.type = 'button';
     del.className = 'del';
     del.textContent = 'Delete';
+    /* card 178: the same Delete box as the ... menu (it used to remove the session at once, every week, nothing in
+       Deleted). window.__fbEditorIso is the day the editor was opened on. */
     del.addEventListener('click', function () {
-      var list = store() || [], k = list.indexOf(bl);
-      if (k !== -1) list.splice(k, 1);
-      save(); closeEditor(); paint();
+      var day = window.__fbEditorIso || bl.date || null;
+      closeEditor();
+      askDeleteSession(bl, day);
     });
     var done = document.createElement('button');
     done.type = 'button';
