@@ -5705,6 +5705,8 @@ body[data-bb="settings"] .tree-toolbar { visibility: hidden; }
   display: block;
 }
 .tgevent-time { flex: 0 0 auto; }
+/* card 179: a task in a lane beside (or inside) a focus session wraps at words, never mid-word ("Gui de yo") */
+.tgevent.fb-lane, .tgevent.fb-lane .tgevent-title { word-break: normal !important; overflow-wrap: normal !important; }
 
 /* The day line runs the full height of the grid, top to bottom. */
 .tgcols .tgcol::before {
@@ -7795,7 +7797,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-21 20:08</span>
+    <span id="buildStamp">build 2026-12-22 15:28</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -12250,13 +12252,16 @@ if(!found||!found.node)return;
    MEASURED before building: dragging a weekly task wrote node.date directly, which
    re-anchors the SERIES - a task on Oct 4 and Oct 11 became Oct 5 and Oct 12. One
    late week would silently change the routine's day forever. */
+var fromIso179=(found.node.repeat?null:found.node.date)||null;   /* card 179 */
 if (window.__moveOccurrence && window.__moveOccurrence(found.node, c.dataset.iso, time)) {
+  if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, c.dataset.iso);
   Store.save();
   renderAll();
   return;
 }
 found.node.date=c.dataset.iso;
 found.node.time=time;
+if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, c.dataset.iso);   /* card 179: dropped in = inside */
 Store.save();
 renderAll();
 }catch(err){}
@@ -12543,11 +12548,13 @@ renderAll();
        its own weekday - the "it snaps straight back to today" the operator saw.
        __moveOccurrence records the move BESIDE the rule: one occurrence moves, the
        series is untouched. */
+    var fromIso179 = (d.col && d.col.dataset && d.col.dataset.iso) || null;   /* card 179 */
     if (!(window.__moveOccurrence &&
           window.__moveOccurrence(found.node, col.dataset.iso, newTime))) {
       found.node.date = col.dataset.iso;
       found.node.time = newTime;
     }
+    if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, col.dataset.iso);   /* card 179: dropped in = inside */
     window.Store.save();
     window.__suppressClick = true;
     setTimeout(function () { window.__suppressClick = false; }, 400);
@@ -15968,6 +15975,7 @@ function surfaceArrivals() {
           var clone = JSON.parse(JSON.stringify(node));
           (function assignIds(n) {
             n.id = window.uid();
+            delete n.fbIn;          /* card 179: a copy was not dragged anywhere - it is not inside a session */
             if (n.children && Array.isArray(n.children)) {
               n.children.forEach(assignIds);
             }
@@ -20945,7 +20953,9 @@ function firstConnect(remote, rAt, lAt) {
       /* 2026-09-15: collapsed left out - it is re-applied from this device's own storage on every
          render, so counting it stamped a branch as freshly edited when it was only looked at */
       JSON.stringify(node.tags||[]),
-      JSON.stringify(node.reminder||null),JSON.stringify(node.style||null)].join('|');
+      JSON.stringify(node.reminder||null),JSON.stringify(node.style||null),
+      JSON.stringify(node.fbIn||null)   /* card 179: which focus session it was dragged into */
+      ].join('|');
     var h = 5381, i;
     for (i = 0; i < s.length; i++) { h = ((h << 5) + h + s.charCodeAt(i)) | 0; }
     return String(h);
@@ -21015,6 +21025,15 @@ function firstConnect(remote, rAt, lAt) {
     }
     d.clock = next; d.deviceId = dev; d.version = 3;
     syncTrack(d);
+  };
+
+  /* card 179: after a one-off migration that every device runs on its own copy, record the new hashes WITHOUT stamping, so
+     the migration never makes a task look freshly edited (it would then win a merge against a real edit made elsewhere) */
+  window.__rebaseHashes = function () {
+    var d = window.Store && window.Store.data;
+    if (!d) return;
+    var c = collect(d), id;
+    for (id in c.map) { if (c.map.hasOwnProperty(id)) hashes[id] = hashOf(c.map[id].node); }
   };
 
   /* Undo puts a whole earlier copy back. A task it moves back still carries the position record it had
@@ -41224,6 +41243,120 @@ body[data-fb="on"] .fb-band { display: block; }
     if (oc.shows === false) return false;
     return !!(window.plannerRepeatMatches && window.plannerRepeatMatches(n, iso));
   }
+  /* ===================================================================== CARD 179
+     2026-12-22, operator: "The only way things could go into a focus session is that if I hold the task, drag it inside the
+     session." Inside = the task was dragged in (sealed to that session) AND it is still at the time it was sealed at. */
+  function fbById(id) {
+    var l = store() || [], i;
+    for (i = 0; i < l.length; i++) if (l[i] && l[i].id === id) return l[i];
+    return null;
+  }
+  function fbSealOf(n, iso) {
+    var m = n && n.fbIn;
+    if (!m || typeof m !== 'object') return null;
+    if (Object.prototype.hasOwnProperty.call(m, iso)) return m[iso];   /* that day's own entry wins; {s:null} = out that day */
+    return m['*'] || null;
+  }
+  function fbStartOf(n, iso, ev) { return ev ? (n.time ? toMin(n.time) : null) : carryStart(n, iso); }
+  /* the session n is inside on iso, or null. A weekly session's day broken out (or moved) still holds what it held. */
+  function fbOwnerOf(n, iso, ev) {
+    var e = fbSealOf(n, iso);
+    if (!e || !e.s) return null;
+    var bl = fbById(e.s), list = store() || [], o = null, i;
+    if (bl && appliesTo(bl, iso)) o = bl;
+    else if (bl && !bl.date) o = exceptionFor(bl, iso);
+    if (!o) for (i = 0; i < list.length; i++) if (list[i] && list[i].parentId === e.s && list[i].date === iso) { o = list[i]; break; }
+    if (!o) return null;
+    var st = fbStartOf(n, iso, ev);
+    if (st === null || st !== toMin(e.t)) return null;   /* its time was changed some other way: no longer inside */
+    return o;
+  }
+  /* after the session's own carry wrote a member's new time: keep it sealed, at the new time */
+  function fbReseal(n, iso, ev, sid) {
+    var e = fbSealOf(n, iso), st = fbStartOf(n, iso, ev);
+    var to = sid || (e && e.s);
+    if (!to || st === null) return;
+    if (!n.fbIn || typeof n.fbIn !== 'object') n.fbIn = {};
+    n.fbIn[iso] = { s: to, t: fromMin(st) };
+  }
+  /* a task DROPPED by the operator (calendar drag, list drag, the conflict menu's "Move to the session"): inside the session
+     it landed in, out of any it left */
+  window.__fbSeal = function (n, fromIso, toIso) {
+    try {
+      if (!n || !toIso) return;
+      var m = (n.fbIn && typeof n.fbIn === 'object') ? n.fbIn : null;
+      if (m) { if (fromIso) delete m[fromIso]; delete m[toIso]; }
+      var st = carryStart(n, toIso), o = null;
+      if (st !== null && isOn()) o = carryOwner(st, toIso, null, null);
+      if (o && sessionSnoozed(o, toIso)) o = null;
+      if (o) { if (!m) m = n.fbIn = {}; m[toIso] = { s: o.id, t: fromMin(st) }; }
+      else if (m && m['*']) m[toIso] = { s: null };            /* a weekly task dragged out of its session that day */
+      if (n.fbIn && typeof n.fbIn === 'object' && !Object.keys(n.fbIn).length) delete n.fbIn;
+    } catch (x) { }
+  };
+  window.__fbOwnerOf = function (n, iso) { return fbOwnerOf(n, iso); };
+  /* once per planner: everything inside a session by the OLD clock rule is sealed there, so nothing you see changes */
+  function fbMigrate() {
+    var D = window.Store && window.Store.data;
+    if (!D || D.fbInMig) return;
+    var today = window.todayISO ? window.todayISO() : null;
+    if (!today) return;
+    function addDays(iso0, k) { var d = window.parseISO(iso0); d.setDate(d.getDate() + k);
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function put(n, key, sid, st) { if (!n.fbIn || typeof n.fbIn !== 'object') n.fbIn = {};
+      if (!Object.prototype.hasOwnProperty.call(n.fbIn, key)) n.fbIn[key] = { s: sid, t: fromMin(st) }; }
+    (function walk(a) {
+      var i;
+      for (i = 0; i < (a || []).length; i++) {
+        var n = a[i];
+        if (!n) continue;
+        try {
+          if (!carryHasRepeat(n)) {
+            if (n.date) {
+              var st = carryStart(n, n.date), o = st === null ? null : carryOwner(st, n.date, null, null);
+              if (o) put(n, n.date, o.id, st);
+            }
+          } else {
+            /* a repeating task: one weekly session holding every plain occurrence of the next 8 weeks -> every week ('*');
+               otherwise the days that were inside, one by one */
+            var s0 = n.time ? toMin(n.time) : null, sid = null, every = true, any = false, k, days = [];
+            for (k = -7; k < 56; k++) {
+              var d = addDays(today, k);
+              if (!carryOnDay(n, d)) continue;
+              var oc = window.__occurrenceFor ? window.__occurrenceFor(n, d) : { shows: null };
+              var st2 = carryStart(n, d);
+              if (st2 === null) continue;
+              var o2 = carryOwner(st2, d, null, null);
+              if (o2) days.push([d, o2.id, st2]);
+              if (oc.shows === true && oc.time) continue;           /* a day with its own time */
+              if (k < 0) continue;
+              any = true;
+              if (!o2 || o2.date || (sid && sid !== o2.id) || st2 !== s0) every = false; else sid = o2.id;
+            }
+            if (any && every && sid && s0 !== null) {
+              if (!n.fbIn || typeof n.fbIn !== 'object') n.fbIn = {};
+              if (!n.fbIn['*']) n.fbIn['*'] = { s: sid, t: fromMin(s0) };
+              for (k = 0; k < days.length; k++) if (days[k][1] !== sid || days[k][2] !== s0) put(n, days[k][0], days[k][1], days[k][2]);
+            } else {
+              for (k = 0; k < days.length; k++) put(n, days[k][0], days[k][1], days[k][2]);
+            }
+          }
+        } catch (x) { }
+        walk(n.children);
+      }
+    })(D.tree);
+    var ev = D.events || [], j;
+    for (j = 0; j < ev.length; j++) {
+      var e = ev[j];
+      if (!e || !e.date || !e.time) continue;
+      var oe = carryOwner(toMin(e.time), e.date, null, null);
+      if (oe) put(e, e.date, oe.id, toMin(e.time));
+    }
+    D.fbInMig = new Date().toISOString();
+    try { if (window.__rebaseHashes) window.__rebaseHashes(); } catch (x) { }
+  }
+  window.__fbMigrate = fbMigrate;
+
   /* the block that owns minute m on iso, judging `bl` by `range` (its hours before the gesture) */
   function carryOwner(m, iso, bl, range) {
     var list = store() || [], i;
@@ -41251,7 +41384,7 @@ body[data-fb="on"] .fb-band { display: block; }
         if (!n) continue;
         if (carryOnDay(n, iso)) {
           var st = carryStart(n, iso);
-          if (st !== null && carryOwner(st, iso, bl, range) === bl)
+          if (st !== null && fbOwnerOf(n, iso) === bl)          /* card 179: only what was dragged into it */
             out.push({ n: n, iso: iso, start: st, rep: carryHasRepeat(n) });
         }
         walk(n.children);
@@ -41262,7 +41395,7 @@ body[data-fb="on"] .fb-band { display: block; }
       var e = ev[k];
       if (!e || e.date !== iso || !e.time) continue;
       var es = toMin(e.time);
-      if (carryOwner(es, iso, bl, range) === bl) out.push({ n: e, iso: iso, start: es, ev: true });
+      if (fbOwnerOf(e, iso, true) === bl) out.push({ n: e, iso: iso, start: es, ev: true });   /* card 179 */
     }
     return out;
   }
@@ -41296,6 +41429,11 @@ body[data-fb="on"] .fb-band { display: block; }
     };
   }
   function carryWrite(it, m) {
+    var sid = (fbSealOf(it.n, it.iso) || {}).s || null;
+    carryWrite0(it, m);
+    if (sid) fbReseal(it.n, it.iso, it.ev, sid);   /* card 179: still inside, at its new time */
+  }
+  function carryWrite0(it, m) {
     var t = fromMin(m), n = it.n;
     if (it.ev || !it.rep) { n.time = t; return; }
     /* one occurrence of a repeating task: the day's own move entry carries the
@@ -41337,7 +41475,7 @@ body[data-fb="on"] .fb-band { display: block; }
             if (n.date && n.date !== iso && n.date >= today && appliesTo(bl, n.date)) {
               var st = carryStart(n, n.date);   /* card 158: the drawn start, untimed included */
               if (st !== null)
-              if (carryOwner(st, n.date, bl, was) === bl)
+              if (fbOwnerOf(n, n.date) === bl)                   /* card 179 */
                 plan.wide.push({ n: n, iso: n.date, start: st, rep: false });
             }
           } else {
@@ -41354,7 +41492,7 @@ body[data-fb="on"] .fb-band { display: block; }
                                                   : (window.plannerRepeatMatches && window.plannerRepeatMatches(n, d));
               if (oc.shows !== true && !raw) continue;
               var st2 = (oc.shows === true && oc.time) ? toMin(oc.time) : s0;
-              var mine = appliesTo(bl, d) && carryOwner(st2, d, bl, was) === bl;
+              var mine = appliesTo(bl, d) && fbOwnerOf(n, d) === bl;   /* card 179 */
               if (oc.shows === true && oc.time) { if (mine) own.push({ n: n, iso: d, start: st2, rep: true }); continue; }
               any = true;
               if (mine) plain.push({ n: n, iso: d, start: s0, rep: true }); else every = false;
@@ -41372,7 +41510,7 @@ body[data-fb="on"] .fb-band { display: block; }
     for (i = 0; i < ev.length; i++) {
       e2 = ev[i];
       if (!e2 || !e2.time || !e2.date || e2.date === iso || e2.date < today || !appliesTo(bl, e2.date)) continue;
-      if (carryOwner(toMin(e2.time), e2.date, bl, was) === bl)
+      if (fbOwnerOf(e2, e2.date, true) === bl)                  /* card 179 */
         plan.wide.push({ n: e2, iso: e2.date, start: toMin(e2.time), ev: true });
     }
     return plan;
@@ -41386,6 +41524,7 @@ body[data-fb="on"] .fb-band { display: block; }
         var sm = plan.s0[plan.series[i].id];
         if (map(sm) === sm) continue;
         plan.series[i].time = fromMin(map(sm));
+        if (plan.series[i].fbIn && plan.series[i].fbIn['*']) plan.series[i].fbIn['*'].t = fromMin(map(sm));   /* card 179 */
         sid[plan.series[i].id] = 1; done++;
       }
     }
@@ -41430,6 +41569,8 @@ body[data-fb="on"] .fb-band { display: block; }
     /* a repeating session's own occurrence on the target day sits at its old hours */
     if (!bl.date && appliesTo(bl, toIso) && overlaps(now, was)) return bl;
     var mem = carryMembers(bl, fromIso, was), map = shown || carryMap(was, now), shift = dayDiff(fromIso, toIso);   /* card 169 */
+    var sealOf = {}, sq;                                    /* card 179: who each member belongs to, before anything moves */
+    for (sq = 0; sq < mem.length; sq++) sealOf[mem[sq].n.id] = (fbSealOf(mem[sq].n, fromIso) || {}).s || bl.id;
     if (keep) { var kept = [], kq; for (kq = 0; kq < mem.length; kq++) if (keep(mem[kq])) kept.push(mem[kq]); mem = kept; }   /* card 169 v6 */
     if (!bl.date) {                                         /* weekly: this one day only */
       bl.from = was.from; bl.to = was.to;
@@ -41474,6 +41615,14 @@ body[data-fb="on"] .fb-band { display: block; }
       n.date = toIso;
       if (n.endDate) { try { n.endDate = addDaysIso(n.endDate, shift); } catch (e) {} }
       if (t) n.time = t;
+    }
+    /* card 179: the tasks it carried are inside it on the new day (a weekly session's day becomes the one-off copy `one`) */
+    var dest = (!bl.date && typeof one !== 'undefined' && one) ? one : bl;
+    for (i = 0; i < mem.length; i++) {
+      var it2 = mem[i], n2 = it2.n;
+      if (keepDone && n2 && n2.done) continue;
+      if (n2.fbIn && typeof n2.fbIn === 'object' && Object.prototype.hasOwnProperty.call(n2.fbIn, fromIso)) delete n2.fbIn[fromIso];
+      fbReseal(n2, toIso, it2.ev, dest.id);
     }
     return null;
   }
@@ -42578,6 +42727,7 @@ body[data-fb="on"] .fb-band { display: block; }
     window.addEventListener('pointerdown', off, true);
   }
   function paint() {
+    try { fbMigrate(); } catch (e) { }   /* card 179: once */
     var cols = document.querySelectorAll('.tgcol'), i;
     for (i = 0; i < cols.length; i++) {
       var old = cols[i].querySelectorAll('.fb-band'), k;
@@ -43580,6 +43730,13 @@ body[data-fb="on"] .fb-band { display: block; }
     var evs = document.querySelectorAll('.tgevent'), i;
     for (i = 0; i < evs.length; i++) {
       evs[i].className = String(evs[i].className).replace(/\s*fb-inside/, '');
+      /* card 179: back to the slot the calendar gave it, before lanes are worked out again */
+      if (evs[i].classList.contains('fb-lane') || evs[i].hasAttribute('data-l0')) {
+        evs[i].classList.remove('fb-lane');
+        if (evs[i].hasAttribute('data-l0')) { evs[i].style.left = evs[i].getAttribute('data-l0'); evs[i].style.width = evs[i].getAttribute('data-w0');
+          evs[i].removeAttribute('data-l0'); evs[i].removeAttribute('data-w0'); }
+        evs[i].removeAttribute('data-fb-in');
+      }
     }
     if (!isOn()) return;
     var list = store() || [];
@@ -43592,22 +43749,72 @@ body[data-fb="on"] .fb-band { display: block; }
       if (!iso || !id || !window.findNode) continue;
       var f = window.findNode(id);
       if (!f || !f.node) continue;
-      var st = carryStart(f.node, iso), j;   /* card 157/158 */
+      var st = carryStart(f.node, iso);   /* card 157/158 */
       if (st === null) continue;
+      /* card 179: inside only the session it was dragged into */
+      var own = fbOwnerOf(f.node, iso);
+      if (!own || sessionSnoozed(own, iso)) continue;
       /* card 169: a copy waiting on its question is drawn at its new hours, its tasks where it took them (v5: a task moved
          by hand since is where it was put) */
       if (fbPend && iso === fbPend.iso && pendHolds(fbPend, id, st)) st = pendMap(fbPend)(st);
-      for (j = 0; j < list.length; j++) {
-        var bl = list[j];
-        if (!appliesTo(bl, iso)) continue;
-        var hh = shownHours(bl, iso);
-        if (st < toMin(hh.from) || st >= toMin(hh.to)) continue;
-        el.className += ' fb-inside';
-        el.style.setProperty('--fb-w', el.style.width || '100%');   /* card 171: its slot, for the 6 px right gap */
-        break;
+      var hh = shownHours(own, iso);
+      if (st < toMin(hh.from) || st >= endMin(hh.to)) continue;
+      el.className += ' fb-inside';
+      el.setAttribute('data-fb-in', own.id);
+      el.style.setProperty('--fb-w', el.style.width || '100%');   /* card 171: its slot, for the 6 px right gap */
+    }
+    try { fbLanes(); } catch (e) { }
+  }
+  /* card 179: a task the session does not hold keeps its time and is drawn BESIDE the session, in a lane of its own; the
+     session's own tasks share the session's lane. One owner for these positions: it runs after every marking. */
+  function fbLanes() {
+    if (document.body.classList.contains('fb-moving')) return;   /* never while a session is being carried */
+    var cols = document.querySelectorAll('.tgcol'), c;
+    function greedy(items) {                                      /* interval lanes by drawn top/bottom */
+      items.sort(function (a, b) { return a.t - b.t; });
+      var ends = [], k, i;
+      for (i = 0; i < items.length; i++) {
+        for (k = 0; k < ends.length; k++) if (ends[k] <= items[i].t + 0.5) break;
+        if (k === ends.length) ends.push(0);
+        ends[k] = items[i].b; items[i].lane = k;
+      }
+      return ends.length;
+    }
+    for (c = 0; c < cols.length; c++) {
+      var col = cols[c], bands = col.querySelectorAll('.fb-band'), bi;
+      if (!bands.length) continue;
+      var chips = col.querySelectorAll('.tgevent'), q;
+      for (bi = 0; bi < bands.length; bi++) {
+        var band = bands[bi], bid = band.getAttribute('data-fb');
+        band.style.left = ''; band.style.right = ''; band.style.width = '';
+        var bt = parseFloat(band.style.top) || band.offsetTop, bb = bt + band.offsetHeight;
+        var mine = [], others = [];
+        for (q = 0; q < chips.length; q++) {
+          var ch = chips[q], ct = ch.offsetTop, cb = ct + ch.offsetHeight;
+          if (cb <= bt + 1 || ct >= bb - 1 || ch.offsetHeight < 2) continue;
+          if (ch.classList.contains('fb-inside')) { if (ch.getAttribute('data-fb-in') === bid || !ch.getAttribute('data-fb-in')) mine.push({ el: ch, t: ct, b: cb }); }
+          else others.push({ el: ch, t: ct, b: cb });
+        }
+        if (!others.length) continue;
+        var k = greedy(others), share = 100 / (k + 1), m = mine.length ? greedy(mine) : 1, i2;
+        band.style.left = '0'; band.style.right = 'auto'; band.style.width = share + '%';
+        for (i2 = 0; i2 < others.length; i2++) {
+          var o = others[i2].el;
+          if (!o.hasAttribute('data-l0')) { o.setAttribute('data-l0', o.style.left); o.setAttribute('data-w0', o.style.width); }
+          o.classList.add('fb-lane');
+          o.style.left = (share * (1 + others[i2].lane)) + '%'; o.style.width = share + '%';
+        }
+        for (i2 = 0; i2 < mine.length; i2++) {
+          var me = mine[i2].el, w = share / m;
+          if (!me.hasAttribute('data-l0')) { me.setAttribute('data-l0', me.style.left); me.setAttribute('data-w0', me.style.width); }
+          me.classList.add('fb-lane');
+          me.style.left = (w * mine[i2].lane) + '%'; me.style.width = w + '%';
+          me.style.setProperty('--fb-w', w + '%');
+        }
       }
     }
   }
+  window.__fbLanes = fbLanes;
   window.__fbMarkInside = markInside;
 
   function flagConflicts() {
@@ -43718,10 +43925,11 @@ body[data-fb="on"] .fb-band { display: block; }
     return null;
   }
 
-  function moveTo(nodeId, time) {
+  function moveTo(nodeId, time, iso) {
     var f = window.findNode ? window.findNode(nodeId) : null;
     if (!f || !f.node || !time) return;
     f.node.time = time;
+    if (iso && window.__fbSeal) window.__fbSeal(f.node, iso, iso);   /* card 179: chosen from the menu = put there */
     save();
     if (window.renderAll) window.renderAll();
     if (window.toast) window.toast('Moved to ' + time, 'ok');
@@ -43760,11 +43968,11 @@ body[data-fb="on"] .fb-band { display: block; }
       var slot = firstFreeIn(target, iso, nodeId);
       line('Move to the ' + (branchOf(target.branchId) ? branchOf(target.branchId).title : 'right')
            + ' session' + (slot ? ' — ' + slot : ' (full)'), true,
-           slot ? function () { moveTo(nodeId, slot); } : null);
+           slot ? function () { moveTo(nodeId, slot, iso); } : null);
     }
     var out = firstFreeOutside(iso, nodeId);
     line('Move to the next free hour' + (out ? ' — ' + out : ''), false,
-         out ? function () { moveTo(nodeId, out); } : null);
+         out ? function () { moveTo(nodeId, out, iso); } : null);
     line('Leave it here', false, function () {
       dismissed[nodeId + '|' + iso] = true;
       flagConflicts();
