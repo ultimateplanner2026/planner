@@ -2766,6 +2766,10 @@ aside#treePane { overflow-y: auto; }
 .ea-snoozepanel { background: var(--surface-2); border: 1px solid var(--border);
   border-radius: 10px; padding: 12px 13px; margin: 10px 0; }
 .ea-snoozehead { font-size: 13px; font-weight: 600; color: var(--text); }
+.fb-pop:not(.fb-scope) { min-width: 290px; }   /* card 181: scaled down for a short window, AM/PM hung off its right edge */
+.rt1.rt1-unset .rt1-spin, .rt1.rt1-unset .rt1-ampm { opacity: .45; }   /* card 181: resting on now, nothing chosen */
+.ea-timeunset { font-size: 11px; color: var(--muted, #9aa0aa); margin-right: 10px; }
+.ea-snoozesub.warn { color: #f0b24a !important; }   /* card 181 */
 .ea-snoozesub { font-size: 11px; color: var(--muted, #9aa0aa); margin-top: 3px; }
 .ea-snoozechips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 11px; }
 .ea-snoozechip { background: var(--surface); border: 1px solid var(--border);
@@ -7750,6 +7754,11 @@ body[data-newbranch="1"] #treeFilters{
   letter-spacing: .06em; margin-left: 2px;
 }
 .datepop .ct-wrap .ct-ampm:hover { background: #3f4650; }
+/* CARD 181: the shared dials in the date popup - on their own line under the two pills */
+.datepop .dp-dials {
+  flex: 0 0 100%; order: 9; box-sizing: border-box; margin: 4px 0;
+  display: flex; align-items: center; justify-content: center;
+}
 /* the Time button shows it is open */
 .datepop .datepop-timeinput[data-open="1"] {
   background: #3f4650 !important; border-color: #4a5160 !important;
@@ -7869,7 +7878,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-22 16:35 TEST</span>
+    <span id="buildStamp">build 2026-12-23 18:40 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -11035,6 +11044,7 @@ window.renderTracker = function (kind) {
     else window.renderTracker(kind);
     /* open it the same way a task opens, with Location already reading
        Habits / Routines - that is the whole point of the card. */
+    window.__trackerStart = window.__nowHM();   /* card 181: a new one starts now (it showed one time and landed at 9:00) */
     if (window.__openTrackerEditor) window.__openTrackerEditor(rec, kind);
   });
   addRow.appendChild(newBtn);
@@ -12835,7 +12845,7 @@ renderAll();
          behaving like two different apps. The shared spinner is what the Edit dialog, the
          reminder and both ends of a focus block already use - so this uses it too. */
       if (typeof window.buildTimeSpinner === 'function' && typeof window.openTimePopover === 'function') {
-        window.openTimePopover(chip, node.time || '09:00', function (v) {
+        window.openTimePopover(chip, node.time || window.__nowHM(), function (v) {
           node.time = v || null;
           if (node.time && !node.date) node.date = window.todayISO();
           Store.save();
@@ -12847,7 +12857,7 @@ renderAll();
       var input = document.createElement('input');
       input.type = 'time';
       input.className = 'tree-timechip';
-      input.value = node.time ? node.time : '09:00';
+      input.value = node.time ? node.time : window.__nowHM();
       var originalValue = input.value;
 
       input.addEventListener('click', function (ev) {
@@ -13589,7 +13599,7 @@ renderAll();
       return;
     }
     if (kind !== 'date' && typeof window.openTimePopover === 'function') {
-      window.openTimePopover(chip, node.time || '09:00', function (v) {
+      window.openTimePopover(chip, node.time || window.__nowHM(), function (v) {
         var f = window.findNode(id);
         if (f && f.node) {
           f.node.time = v || null;
@@ -14040,8 +14050,10 @@ renderAll();
   var open = null;
 
   function close() {
+    var redraw = open && open.__redraw;
     if (open && open.parentNode) open.parentNode.removeChild(open);
     open = null;
+    if (redraw) setTimeout(function () { window.renderAll(); }, 0);   /* card 181: the block stayed at its old hour */
   }
   window.__closeDatePop = close;
 
@@ -14057,6 +14069,9 @@ renderAll();
     pop.className = 'datepop';
 
     function draw() {
+      /* CARD 181: the month arrows emptied the popup and the Time row never came back */
+      var hadDials = pop.querySelector('.dp-dials'), keepScroll = pop.scrollTop;
+      if (hadDials && hadDials.firstChild && hadDials.firstChild.__kill) { hadDials.firstChild.__flush(); hadDials.firstChild.__kill(); }
       pop.textContent = '';
 
       /* 2026-09-12 - "the clock sign in the priority when I click it has not been updated the
@@ -14209,6 +14224,15 @@ renderAll();
          is centred rather than stretched across the full width. */
       foot.appendChild(clearBtn);
       pop.appendChild(foot);
+      if (pop.isConnected && typeof window.__enhanceDatePop === 'function') {   /* card 181: a month arrow, not the first drawing */
+        delete pop.dataset.timed;
+        pop.__stay = true;
+        window.__enhanceDatePop();
+        var tb = hadDials && pop.querySelector('.datepop-timeinput');
+        if (tb) tb.click(); else if (window.__fitDatePop) window.__fitDatePop(pop);
+        pop.scrollTop = keepScroll;
+        pop.__stay = false;
+      }
     }
 
     draw();
@@ -14221,6 +14245,7 @@ renderAll();
     pop.style.left = Math.round(window.scrollX + r.left) + 'px';
     pop.style.top = Math.round(window.scrollY + r.bottom + 4) + 'px';
     open = pop;
+    setTimeout(function () { if (window.__fitDatePop) window.__fitDatePop(pop); }, 60);   /* card 181 */
   }
 
   document.addEventListener('click', function (e) {
@@ -14965,9 +14990,25 @@ function surfaceArrivals() {
       host.className = 'ea-timehost';
       time.style.display = 'none';
       host.appendChild(time);
-      host.appendChild(window.buildTimeSpinner(node.time || '09:00', function (v) {
+      /* CARD 181: with no time yet the dials rest on now, dimmed, marked "not set" - they looked set, and Save kept no time. Turning
+         them, or a tap on them, takes the time. */
+      var unset = document.createElement('span');
+      unset.className = 'ea-timeunset'; unset.textContent = 'not set';
+      function take(v) {
         time.value = v;
-      }));
+        if (!String(date.value || '').trim()) {
+          date.value = window.todayISO();
+          date.dispatchEvent(new Event('input', { bubbles: true })); date.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        showSet();
+      }
+      var sp = window.buildTimeSpinner(node.time || window.__nowHM(), take);
+      function showSet() { var on = !time.value; unset.hidden = !on; sp.classList.toggle('rt1-unset', on); }
+      sp.addEventListener('click', function () { if (!time.value) take(sp.__value()); });
+      host.appendChild(unset);
+      host.appendChild(sp);
+      showSet();
+      date.addEventListener('change', showSet); date.addEventListener('input', showSet);
       var r = row('Time', host);
       r.className = (r.className || '') + ' ea-row-time';
       body.appendChild(r);
@@ -16250,7 +16291,7 @@ function surfaceArrivals() {
             sb.textContent = 'it leaves the list and comes back on its own, today';
             var row = document.createElement('div'); row.className = 'ea-snoozedial';
             var tin = document.createElement('input'); tin.type = 'time'; tin.className = 'ea-snoozetime';
-            tin.value = plus(1);
+            tin.value = window.__nowHM();   /* card 181: was one hour from now */
             row.appendChild(tin);
             var go = document.createElement('button'); go.type = 'button'; go.className = 'ea-snoozego';
             go.textContent = 'Snooze';
@@ -16265,7 +16306,7 @@ function surfaceArrivals() {
             }
             go.addEventListener('click', function (e) {
               e.stopPropagation();
-              if (!tin.value) return;
+              if (!tin.value || !window.__snoozeLater(tin.value, sb)) return;   /* card 181 */
               closeMenus();
               if (sess) sess.snooze(tin.value); else window.__snoozeSet(id, tin.value);   /* card 172 */
               if (window.renderAll) window.renderAll();
@@ -18261,6 +18302,16 @@ function surfaceArrivals() {
 
 /* ===== m84 ===== */
 (function () {
+  /* CARD 181: the day whose month square took the first press of this double-click, or null */
+  var mDown = null;
+  document.addEventListener('mousedown', function (e) {
+    if (e.detail > 1) return;
+    var c = e.target.closest ? e.target.closest('.mcell') : null;
+    mDown = c && c.dataset.iso ? { iso: c.dataset.iso, t: Date.now(), x: e.clientX, y: e.clientY } : null;
+  }, true);
+  window.__monthDbl = function (e) {
+    return mDown && Date.now() - mDown.t < 1000 && Math.abs(e.clientX - mDown.x) < 8 && Math.abs(e.clientY - mDown.y) < 8 ? mDown.iso : null;
+  };
   // (A) our dblclick must beat the older reveal-in-tree handler
   document.addEventListener('dblclick', function (e) {
     // Items are handled by the double-click-to-Edit module; this handler only
@@ -18282,6 +18333,8 @@ function surfaceArrivals() {
     } else if (mcell && mcell.dataset.iso) {
       iso = mcell.dataset.iso;
     }
+    var mIso = window.__monthDbl(e);
+    if (mIso) { iso = mIso; time = window.__nowHM(); }   /* card 181 */
     if (!iso) return;
     e.preventDefault();
     e.stopPropagation();
@@ -18784,6 +18837,41 @@ function surfaceArrivals() {
   }
   window.__slimRowChips = slim;
 
+  /* CARD 181: the popup grew downwards when the dials opened - Clear went off the bottom of a phone, and sideways the dials
+     themselves did. Move it up to fit; taller than the window -> it scrolls, with the dials in view. */
+  function fitPop(pop) {
+    if (!pop || !pop.isConnected) return;
+    pop.style.removeProperty('max-height'); pop.style.removeProperty('overflow-y');
+    /* a popup hanging off a phone's edge widens innerWidth/innerHeight themselves; the page's own box does not move */
+    var de = document.documentElement, VW = Math.min(window.innerWidth, de.clientWidth || 1e9), VH = Math.min(window.innerHeight, de.clientHeight || 1e9);
+    var bar = document.getElementById('bottomBar'), br = bar && bar.getBoundingClientRect();
+    if (br && br.height && br.width >= VW * .9 && br.top > VH / 2) VH = Math.min(VH, br.top);   /* the phone's bottom bar is drawn over it */
+    if (pop.__stay) {                            /* a month arrow: never move, only stop at the bottom edge */
+      var sr = pop.getBoundingClientRect();
+      if (sr.bottom > VH - 8) {
+        pop.style.setProperty('max-height', Math.max(120, Math.floor(VH - 8 - sr.top)) + 'px', 'important');
+        pop.style.setProperty('overflow-y', 'auto', 'important');
+      }
+      return;
+    }
+    var room = VH - 16, r = pop.getBoundingClientRect();
+    if (r.height > room) {
+      pop.style.setProperty('max-height', room + 'px', 'important');
+      pop.style.setProperty('overflow-y', 'auto', 'important');
+      r = pop.getBoundingClientRect();
+    }
+    var want = Math.max(8, Math.min(r.top, VH - 8 - r.height)), cur = parseFloat(getComputedStyle(pop).top);
+    if (Math.abs(want - r.top) > 0.5 && !isNaN(cur)) pop.style.setProperty('top', Math.round(cur + want - r.top) + 'px', 'important');
+    var wantX = Math.max(8, Math.min(r.left, VW - 8 - r.width)), curX = parseFloat(getComputedStyle(pop).left);
+    if (Math.abs(wantX - r.left) > 0.5 && !isNaN(curX)) pop.style.setProperty('left', Math.round(curX + wantX - r.left) + 'px', 'important');
+    var d = pop.querySelector('.dp-dials');
+    if (d && pop.scrollHeight > pop.clientHeight + 2) {
+      var dr = d.getBoundingClientRect(); r = pop.getBoundingClientRect();
+      if (dr.bottom > r.bottom - 8) pop.scrollTop += Math.ceil(dr.bottom - r.bottom + 12);
+    }
+  }
+  window.__fitDatePop = fitPop;
+
   // 2. add a time section to the calendar popup whenever one opens
   function enhancePopup() {
     var pop = document.querySelector('.datepop');
@@ -18845,49 +18933,24 @@ function surfaceArrivals() {
          scrolls, nothing is half-cut, and it is about a third the height. It
          appears IN the popup's own time row, so the popup does not grow and
          there is no second floating panel to mis-place. */
-      if (wrap.querySelector('.ct-wrap')) { closeCompact(); return; }
-      var ed = window.buildCompactTime(inp.value || '09:00', function (v) {
+      if (wrap.querySelector('.dp-dials')) { closeCompact(); return; }
+      /* CARD 181 - 2026-12-23, operator: "the date pop up looks weird not like the oterhs". The arrows described above made this
+         the one picker that looked different; it opens the same dials as Snooze and the Edit window now, still only on a click. */
+      var ed = document.createElement('div');
+      ed.className = 'dp-dials';
+      ed.appendChild(window.buildTimeSpinner(inp.value || window.__nowHM(), function (v) {
         inp.value = v || '';
         inp.textContent = show12(v);
         markEmpty();
         var g = window.findNode(id);
-        if (g && g.node) { g.node.time = v || null; window.Store.save(); }
-      });
-      ed.className += ' ct-inline';
-      /* MEASURED 2026-10-03: the builder lays its parts out as three horizontal
-         rows - both up-arrows, then both numbers, then both down-arrows. Flattened
-         into one line that put every up on the left and every down on the right,
-         so nothing said which arrow moved the hour. Re-stack it into COLUMNS here:
-         each number gets its own arrow above and below, which is the only
-         arrangement that reads without a label. */
-      (function () {
-        var rows = ed.children;
-        if (rows.length < 3) return;
-        var up = rows[0], mid = rows[1], dn = rows[2];
-        var upH = up.children[0], upM = up.children[1];
-        var dnH = dn.children[0], dnM = dn.children[1];
-        var hour = mid.querySelector('.ct-hour');
-        var colon = mid.querySelector('.ct-colon');
-        var min = mid.querySelector('.ct-min');
-        var ampm = mid.querySelector('.ct-ampm');
-        if (!(upH && upM && dnH && dnM && hour && min && ampm)) return;
-        function col(a, n, b) {
-          var c = document.createElement('div');
-          c.className = 'ct-col';
-          c.appendChild(a); c.appendChild(n); c.appendChild(b);
-          return c;
+        if (g && g.node) {
+          g.node.time = v || null; window.Store.save();
+          if (pop.isConnected) pop.__redraw = true; else setTimeout(window.renderAll, 0);
         }
-        var line = document.createElement('div');
-        line.className = 'ct-line';
-        line.appendChild(col(upH, hour, dnH));
-        if (colon) line.appendChild(colon);
-        line.appendChild(col(upM, min, dnM));
-        line.appendChild(ampm);
-        ed.textContent = '';
-        ed.appendChild(line);
-      })();
+      }));
       wrap.appendChild(ed);
       inp.setAttribute('data-open', '1');
+      fitPop(pop);   /* card 181 */
     });
     /* one owner for the empty flag, so the styling can never disagree with the
        field - every path that changes the value calls this. */
@@ -18920,6 +18983,7 @@ function surfaceArrivals() {
             || e.keyCode === 8 || e.keyCode === 46)) return;
       e.preventDefault();
       if (e.stopPropagation) e.stopPropagation();
+      closeCompact();   /* card 181 */
       inp.value = '';
       inp.textContent = show12('');
       markEmpty();
@@ -18929,9 +18993,11 @@ function surfaceArrivals() {
       return false;
     });
     function closeCompact() {
-      var e = wrap.querySelector('.ct-wrap');
+      var e = wrap.querySelector('.dp-dials');
+      if (e && e.firstChild && e.firstChild.__kill) { e.firstChild.__flush(); e.firstChild.__kill(); }   /* card 181 */
       if (e && e.parentNode) e.parentNode.removeChild(e);
       inp.removeAttribute('data-open');
+      fitPop(pop);
     }
     var clr = document.createElement('button');
     clr.type = 'button';
@@ -18940,10 +19006,12 @@ function surfaceArrivals() {
     clr.addEventListener('click', function (e) {
       e.preventDefault();
       e.stopPropagation();
+      closeCompact();   /* card 181: first, so a dial still settling cannot put a time back */
       var g = window.findNode(id);
       if (g && g.node) { g.node.time = null; window.Store.save(); window.renderAll(); }
       inp.value = '';
       inp.textContent = show12('');
+      markEmpty();
     });
     wrap.appendChild(lab); wrap.appendChild(inp); wrap.appendChild(clr);
     foot.parentNode.insertBefore(wrap, foot);
@@ -21026,7 +21094,8 @@ function firstConnect(remote, rAt, lAt) {
          render, so counting it stamped a branch as freshly edited when it was only looked at */
       JSON.stringify(node.tags||[]),
       JSON.stringify(node.reminder||null),JSON.stringify(node.style||null),
-      JSON.stringify(node.fbIn||null)   /* card 179: which focus session it was dragged into */
+      JSON.stringify(node.fbIn||null),   /* card 179: which focus session it was dragged into */
+      JSON.stringify(node.fbDur||null)   /* card 180: its length that day, shortened by its session */
       ].join('|');
     var h = 5381, i;
     for (i = 0; i < s.length; i++) { h = ((h << 5) + h + s.charCodeAt(i)) | 0; }
@@ -23064,7 +23133,7 @@ function firstConnect(remote, rAt, lAt) {
 
     var pop = document.createElement('div');
     pop.className = 'al-pop';
-    pop.appendChild(window.buildTimeSpinner(currentHHMM || '09:00', function (v) {
+    pop.appendChild(window.buildTimeSpinner(currentHHMM || window.__nowHM(), function (v) {   /* card 181 */
       if (onPick) onPick(v);
       if (pop.parentNode) pop.parentNode.removeChild(pop);
       document.removeEventListener('mousedown', away, true);
@@ -35126,7 +35195,7 @@ ancestor that can move.
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    window.openTimePicker(input, input.value || '09:00', cb);
+    window.openTimePicker(input, input.value || window.__nowHM(), cb);   /* card 181 */
   }, true);
 })();
 </script>
@@ -35142,7 +35211,7 @@ window.openReminderPicker = function(anchorEl, initDate, initTime, onSet) {
   }
 
   var chosenDate = initDate || window.todayISO();
-  var chosenTime = initTime || '09:00';
+  var chosenTime = initTime || window.__nowHM();   /* card 181 */
 
   var dParts = chosenDate.split('-');
   var viewYear = parseInt(dParts[0], 10);
@@ -35914,7 +35983,7 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
     var wrap = document.createElement('div');
     wrap.className = 'rt1';
 
-    var parts = String(chosenTime || '09:00').split(':');
+    var parts = String(chosenTime || window.__nowHM()).split(':');   /* card 181 */
     var h24 = parseInt(parts[0], 10); if (isNaN(h24)) h24 = 9;
     var mins = parseInt(parts[1], 10); if (isNaN(mins)) mins = 0;
     var isPm = h24 >= 12;
@@ -36864,7 +36933,9 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
     e.__dblAddHandled = true;
 
     var y = e.clientY - col.getBoundingClientRect().top;
-    var hhmm = (typeof window.tgFromY === 'function' && window.tgFromY(y)) || '09:00';
+    var hhmm = (typeof window.tgFromY === 'function' && window.tgFromY(y)) || window.__nowHM();
+    var mIso = window.__monthDbl && window.__monthDbl(e);
+    if (mIso) { iso = mIso; hhmm = window.__nowHM(); }   /* card 181 */
 
     var before = {};
     window.walkTree(function (n) { if (n && n.id) before[n.id] = 1; });
@@ -41358,6 +41429,7 @@ body[data-fb="on"] .fb-band { display: block; }
       if (!n || !toIso) return;
       var m = (n.fbIn && typeof n.fbIn === 'object') ? n.fbIn : null;
       if (m) { if (fromIso) delete m[fromIso]; delete m[toIso]; }
+      fbDurDrop(n, fromIso); fbDurDrop(n, toIso);              /* card 180: dropped by hand - its own length again */
       var st = carryStart(n, toIso), o = null;
       if (st !== null && isOn()) o = carryOwner(st, toIso, null, null);
       if (o && sessionSnoozed(o, toIso)) o = null;
@@ -41502,6 +41574,97 @@ body[data-fb="on"] .fb-band { display: block; }
       return m;
     };
   }
+  /* ===================================================================== CARD 180
+     2026-12-22, operator: "when I move it on the bottom to minimize it ... the task inside it needs to come back". A pull
+     kept each task's START inside and left its end hanging out. Now a pull fits them: own length, moved only as far as it
+     must; when they cannot all fit, each gets an equal share. The shortened length is per day (fbDur) - the task's own
+     duration is untouched, so pulling the edge back gives it back. */
+  function fbHas(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  function fbBaseLen(n) { var d = Number(n && n.duration) || 30; return d < 15 ? 15 : d; }   /* what the calendar draws */
+  function fbDurOf(n, iso) {                         /* the shortened length that day, or null */
+    var m = n && n.fbDur;
+    if (!m || typeof m !== 'object') return null;
+    if (fbHas(m, iso)) return m[iso];
+    return fbHas(m, '*') ? m['*'] : null;
+  }
+  function fbLenOn(n, iso) { var d = fbDurOf(n, iso); return d == null ? fbBaseLen(n) : d; }
+  function fbDurDrop(n, key) {
+    if (!n || !key || !n.fbDur || typeof n.fbDur !== 'object') return;
+    delete n.fbDur[key];
+    if (!Object.keys(n.fbDur).length) delete n.fbDur;
+  }
+  function fbDurSet(n, key, d) {                     /* true when it changed */
+    var had = (n && n.fbDur && fbHas(n.fbDur, key)) ? n.fbDur[key] : null;
+    if (d >= fbBaseLen(n)) { if (had == null) return false; fbDurDrop(n, key); return true; }
+    if (had === d) return false;
+    if (!n.fbDur || typeof n.fbDur !== 'object') n.fbDur = {};
+    n.fbDur[key] = d;
+    return true;
+  }
+  /* which edges this change PULLED (a move shifts both by the same amount and fits nothing) */
+  function fbPulled(was, now, shift) {
+    var sh = (typeof shift === 'number') ? shift
+           : ((endMin(was.to) - toMin(was.from)) === (endMin(now.to) - toMin(now.from)) ? toMin(now.from) - toMin(was.from) : 0);
+    var top = toMin(now.from) !== toMin(was.from) + sh, bot = endMin(now.to) !== endMin(was.to) + sh;
+    return (top || bot) ? { top: top, bot: bot } : null;
+  }
+  /* one day's members -> { '<id>': {s: start, d: length} } */
+  function fbFit(items, was, now, map, shift) {
+    var pull = fbPulled(was, now, shift), out = {}, i;
+    if (!pull || !items.length) return null;
+    var n0 = toMin(now.from), n1 = Math.min(24 * 60, endMin(now.to)), a = [];
+    for (i = 0; i < items.length; i++) {
+      var it = items[i];
+      a.push({ id: it.n.id, s0: it.start, m: map(it.start), L: fbBaseLen(it.n), c: fbLenOn(it.n, it.iso) });
+    }
+    a.sort(function (x, y) { return (x.m - y.m) || (x.s0 - y.s0); });
+    var lo = n0, hi = n1;
+    for (i = 0; i < a.length; i++) {                 /* the edge that was not pulled asks nothing new of them */
+      if (!pull.top) lo = Math.min(lo, a[i].m);
+      if (!pull.bot) hi = Math.max(hi, a[i].m + a[i].L);   /* past midnight too: a top pull never moves the last one (c169 38b) */
+    }
+    for (i = 1; i < a.length; i++) a[i].ser = a[i].s0 >= a[i - 1].s0 + a[i - 1].c;   /* one after the other, as drawn */
+    for (i = 0; i < a.length; i++) {                 /* down from the top, at their own lengths */
+      a[i].p = Math.max(a[i].m, lo);
+      if (i && a[i].ser) a[i].p = Math.max(a[i].p, a[i - 1].p + a[i - 1].L);
+    }
+    var lim = hi;
+    for (i = a.length - 1; i >= 0; i--) {            /* and up from the bottom */
+      a[i].p = Math.min(a[i].p, lim - a[i].L);
+      lim = a[i].ser ? a[i].p : hi;                 /* the one before it ends where this one starts */
+    }
+    var fits = true;
+    for (i = 0; i < a.length; i++) if (a[i].p < lo) { fits = false; break; }
+    if (fits) { for (i = 0; i < a.length; i++) out[a[i].id] = { s: a[i].p, d: a[i].L }; return out; }
+    /* "Shorten them all": an equal share each, end to end */
+    var span = Math.max(5 * a.length, hi - lo), sh = Math.max(5, Math.floor(span / a.length / 5) * 5);
+    for (i = 0; i < a.length; i++) {
+      var p = lo + i * sh, d = (i === a.length - 1) ? Math.max(5, hi - p) : sh;
+      out[a[i].id] = { s: Math.min(24 * 60 - 5, p), d: Math.min(d, a[i].L) };
+    }
+    return out;
+  }
+  /* the calendar draws the day's length - only while the task is inside a session that day */
+  (function () {
+    var td0 = window.tgDuration;
+    if (typeof td0 !== 'function' || td0.__c180) return;
+    var td = function (e) {
+      try {
+        var n = e && (e.node || e.event);
+        if (n && n.fbDur) {
+          var iso = (e.onDate || e.instanceDate || (e.event && e.event.date) || (e.node && e.node.date));
+          var d = iso ? fbDurOf(n, iso) : null;
+          if (d != null && isOn() && fbOwnerOf(n, iso, !!e.event)) return d;
+        }
+      } catch (x) { }
+      return td0(e);
+    };
+    td.__c180 = true;
+    window.tgDuration = td;
+  })();
+  window.__fbFit = fbFit;
+  window.__fbDurOf = fbDurOf;
+
   function carryWrite(it, m) {
     var sid = (fbSealOf(it.n, it.iso) || {}).s || null;
     carryWrite0(it, m);
@@ -41593,28 +41756,47 @@ body[data-fb="on"] .fb-band { display: block; }
   function carryApply(plan, everyWeek) {
     if (!plan) return 0;
     var map = plan.map || carryMap(plan.was, plan.now), done = 0, i, sid = {};   /* card 169: where they were shown */
+    var fit = fbFit(plan.day, plan.was, plan.now, map, plan.shift) || {};   /* card 180: a pull fits them inside */
     if (everyWeek) {
       for (i = 0; i < plan.series.length; i++) {
-        var sm = plan.s0[plan.series[i].id];
-        if (map(sm) === sm) continue;
-        plan.series[i].time = fromMin(map(sm));
-        if (plan.series[i].fbIn && plan.series[i].fbIn['*']) plan.series[i].fbIn['*'].t = fromMin(map(sm));   /* card 179 */
-        sid[plan.series[i].id] = 1; done++;
+        var sn = plan.series[i], sm = plan.s0[sn.id], sf = fit[sn.id];
+        var sto = sf ? sf.s : map(sm);
+        if (sf) {                                     /* card 180: every week, that length */
+          if (fbDurSet(sn, '*', sf.d)) done++;
+          fbDurDrop(sn, plan.iso);
+        }
+        if (sto === sm) continue;
+        sn.time = fromMin(sto);
+        if (sn.fbIn && sn.fbIn['*']) sn.fbIn['*'].t = fromMin(sto);   /* card 179 */
+        sid[sn.id] = 1; done++;
       }
     }
     for (i = 0; i < plan.day.length; i++) {
-      var it = plan.day[i];
-      if (map(it.start) === it.start) continue;   /* card 158: nothing moved - write nothing */
+      var it = plan.day[i], f = fit[it.n.id];
+      if (f && !(everyWeek && plan.s0 && fbHas(plan.s0, it.n.id))) { if (fbDurSet(it.n, it.iso, f.d)) done++; }   /* card 180 */
+      var to = f ? f.s : map(it.start);
+      if (to === it.start) continue;   /* card 158: nothing moved - write nothing */
       /* a series that just moved already carries this day - unless this day has its own time */
       if (it.rep && sid[it.n.id]) {
         var oc = window.__occurrenceFor ? window.__occurrenceFor(it.n, it.iso) : { shows: null };
         if (oc.shows !== true) continue;
       }
-      carryWrite(it, map(it.start)); done++;
+      carryWrite(it, to); done++;
     }
-    if (everyWeek) for (i = 0; i < plan.wide.length; i++) {
-      if (map(plan.wide[i].start) === plan.wide[i].start) continue;
-      carryWrite(plan.wide[i], map(plan.wide[i].start)); done++;
+    if (everyWeek) {
+      var byDay = {}, dk;                             /* card 180: every other day fitted on its own */
+      for (i = 0; i < plan.wide.length; i++) (byDay[plan.wide[i].iso] || (byDay[plan.wide[i].iso] = [])).push(plan.wide[i]);
+      for (dk in byDay) {
+        if (!fbHas(byDay, dk)) continue;
+        var grp = byDay[dk], wf = fbFit(grp, plan.was, plan.now, map, plan.shift) || {}, g;
+        for (g = 0; g < grp.length; g++) {
+          var w = grp[g], ff = wf[w.n.id];
+          if (ff && fbDurSet(w.n, w.iso, ff.d)) done++;
+          var wto = ff ? ff.s : map(w.start);
+          if (wto === w.start) continue;
+          carryWrite(w, wto); done++;
+        }
+      }
     }
     return done;
   }
@@ -41667,6 +41849,7 @@ body[data-fb="on"] .fb-band { display: block; }
     for (i = 0; i < mem.length; i++) {
       var it = mem[i], n = it.n, m = map(it.start);
       if (keepDone && n && n.done) continue;              /* card 172: "if a task ... is done, then its done" */
+      if (n && n.fbDur && fbHas(n.fbDur, fromIso)) { n.fbDur[toIso] = n.fbDur[fromIso]; delete n.fbDur[fromIso]; }   /* card 180 */
       var own = n.time;                                   /* card 159b: the day's own time counts */
       if (!own && it.rep && window.__occurrenceFor) { var ocf = window.__occurrenceFor(n, fromIso); if (ocf && ocf.time) own = ocf.time; }
       var t = (m === it.start && !own) ? null : fromMin(m);
@@ -42096,6 +42279,7 @@ body[data-fb="on"] .fb-band { display: block; }
     /* card 157: who goes with it, worked out before anything is split or saved */
     var plan = carryPlan(bl, iso || window.selectedDate, was, now);
     plan.map = map;                                  /* card 169: where its tasks were shown - earlier drags and pulls of it too */
+    plan.shift = sh;                                 /* card 180: what was a pull */
     if (bl.date) {                                   /* already a one-off */
       /* v6 (fifth review): the session as it is in the data now - a sync mid-drag replaced the object, and the new hours
          went to the old one (lost) while its tasks moved */
@@ -42165,7 +42349,7 @@ body[data-fb="on"] .fb-band { display: block; }
       /* its tasks: worked out again from the data as it is now, keeping only those still where they were when it was let
          go - a task moved by hand while it asked stays where it was put (it used to be moved back) */
       var plan2 = carryPlan(dest, iso, was, now), kk, keep = [];
-      plan2.map = me.map;
+      plan2.map = me.map; plan2.shift = me.shift;      /* card 180 */
       for (kk = 0; kk < plan2.day.length; kk++) if (pendHolds(me, plan2.day[kk].n.id, plan2.day[kk].start)) keep.push(plan2.day[kk]);
       plan2.day = keep;
       dest.from = now.from; dest.to = now.to;          /* "Just": this one day did; "Every week": every week, only now */
@@ -42574,6 +42758,24 @@ body[data-fb="on"] .fb-band { display: block; }
     return { from: fromMin(cur), to: fromMin(Math.min(cur + 60, 24 * 60 - 1)) };
   }
 
+  /* CARD 181: a new session starts now (it was put at 9:00-12:00 even in the evening), up to three hours, stopping short
+     of the next session. When one is running, it starts after that one. No room left today -> the old free-slot search. */
+  function slotFromNow(list) {
+    var probe = { days: fbNewDays(), date: null }, busy = [], i, cur = toMin(window.__nowHM()), end = 24 * 60 - 1;
+    var today = window.todayISO ? window.todayISO() : null;
+    for (i = 0; i < list.length; i++)
+      if ((today && appliesTo(list[i], today)) || (shareADay(probe, list[i]) && (!list[i].date || !today || list[i].date > today)))
+        busy.push({ a: toMin(list[i].from), b: toMin(list[i].to) });
+    busy.sort(function (p, q) { return p.a - q.a; });
+    for (i = 0; i < busy.length; i++) {
+      if (busy[i].b <= cur) continue;
+      if (busy[i].a - cur >= 30) { end = Math.max(cur + 30, busy[i].a - FB_BUFFER); break; }
+      cur = busy[i].b + FB_BUFFER;
+    }
+    if (end - cur < (cur === toMin(window.__nowHM()) ? 5 : 30)) return null;
+    return { from: fromMin(cur), to: fromMin(Math.min(cur + FB_WANT, end)) };
+  }
+
   /* ---------- the toggle ---------- */
   /* 2026-09-07: the toggle lives in an ATTRIBUTE rather than document.body.className.
      It was moved while chasing bands that appeared to vanish - that turned out to be a
@@ -42604,10 +42806,11 @@ body[data-fb="on"] .fb-band { display: block; }
     plus.addEventListener('click', function (e) {
       e.stopPropagation();
       var list = store(); if (!list) return;
-      var slot = nextFreeSlot(list);
+      var slot = slotFromNow(list) || nextFreeSlot(list);   /* card 181 */
       var bl = { id: uid(), name: 'Focus', branchId: null, from: slot.from, to: slot.to,
                  days: fbNewDays(), date: null };
       list.push(bl); save(); paint();
+      window.__fbEditorIso = window.todayISO ? window.todayISO() : null;   /* card 181: a new session is today's */
       /* 2026-09-07: this passed no anchor, so the editor fell back to a fixed
          {left:120, top:120} corner of the window - which is the panel appearing "far
          away". Anchor it to the + that was pressed. */
@@ -42719,16 +42922,39 @@ body[data-fb="on"] .fb-band { display: block; }
       p.known = kn;
     }
     var cols = document.querySelectorAll('.tgcol'), i, id, k;
+    var pf = null;                                    /* card 180: a pull fits them - where, and how long */
+    if (on) {
+      try {
+        var its = [], D0 = window.Store && window.Store.data, j1;
+        for (id in p.starts) {
+          if (!Object.prototype.hasOwnProperty.call(p.starts, id)) continue;
+          var fn = window.findNode ? window.findNode(id) : null, nd = fn && fn.node, isEv = false;
+          if (!nd && D0 && D0.events) for (j1 = 0; j1 < D0.events.length; j1++) if (D0.events[j1] && D0.events[j1].id === id) { nd = D0.events[j1]; isEv = true; break; }
+          if (nd) its.push({ n: nd, iso: p.iso, start: p.starts[id], ev: isEv });
+        }
+        pf = fbFit(its, p.was, p.now, mp, p.shift);
+      } catch (x) { pf = null; }
+    }
     for (i = 0; i < cols.length; i++) {
       if ((cols[i].getAttribute('data-iso') || (cols[i].dataset && cols[i].dataset.iso)) !== p.iso) continue;
       for (id in gone) {
         if (!Object.prototype.hasOwnProperty.call(gone, id)) continue;
         var keep = on && Object.prototype.hasOwnProperty.call(p.starts, id);
-        var py = keep ? (mp(p.starts[id]) - p.starts[id]) / 60 * HOURPX : 0;
+        var f1 = (keep && pf) ? pf[id] : null;
+        var py = keep ? ((f1 ? f1.s : mp(p.starts[id])) - p.starts[id]) / 60 * HOURPX : 0;
         var els = cols[i].querySelectorAll('.tgevent[data-node-id="' + id + '"]');
-        for (k = 0; k < els.length; k++) { els[k].style.transform = py ? 'translateY(' + py + 'px)' : ''; els[k].style.zIndex = py ? '5' : ''; }
+        for (k = 0; k < els.length; k++) {
+          els[k].style.transform = py ? 'translateY(' + py + 'px)' : ''; els[k].style.zIndex = py ? '5' : '';
+          if (f1) {                                   /* card 180 */
+            if (!els[k].hasAttribute('data-h0')) els[k].setAttribute('data-h0', els[k].style.height || '');
+            els[k].style.height = Math.max(10, Math.round(f1.d / 60 * HOURPX)) + 'px';
+          } else if (els[k].hasAttribute('data-h0')) {
+            els[k].style.height = els[k].getAttribute('data-h0'); els[k].removeAttribute('data-h0');
+          }
+        }
       }
     }
+    try { fbFonts(); } catch (x) { }
   }
   /* v5: the copy's own question, and only that one - closeScope() removed EVERY question on the page, so a time change
      made in a session's panel meanwhile was thrown away (the panel showed it, nothing was saved) */
@@ -43736,6 +43962,10 @@ body[data-fb="on"] .fb-band { display: block; }
             if (fbPend) dropPend(false);
             mine = fbPend = { bl: bl, iso: dayIso, was: was, now: { from: base.from, to: base.to }, shift: shift0, map: null,
                               starts: {}, asking: false, pop: null };
+            try {                                        /* card 180: its own tasks, drawn where the pull fits them */
+              var pm0 = carryMembers(bl, dayIso, was), pq0;
+              for (pq0 = 0; pq0 < pm0.length; pq0++) mine.starts[pm0[pq0].n.id] = pm0[pq0].start;
+            } catch (x) { }
           }
         }
         if (fbPend !== mine) return;                     /* given up meanwhile */
@@ -43838,7 +44068,50 @@ body[data-fb="on"] .fb-band { display: block; }
       el.style.setProperty('--fb-w', el.style.width || '100%');   /* card 171: its slot, for the 6 px right gap */
     }
     try { fbLanes(); } catch (e) { }
+    try { fbFonts(); } catch (e) { }
   }
+  /* card 180, operator: "the font needs to be smaller whenever it gets condensed ... the lowest would be 8 size" - inside a
+     session only. 14 px from 30 px tall (the 30-minute chip, as today), one px less for every 2 px shorter, never under 8. */
+  function fbFonts() {
+    var evs = document.querySelectorAll('.tgevent'), i;
+    for (i = 0; i < evs.length; i++) {
+      var el = evs[i];
+      if (el.classList.contains('fb-inside') && !el.hasAttribute('data-h0')) {
+        try {
+          var cl = el.closest('.tgcol'), di = cl && (cl.getAttribute('data-iso') || cl.dataset.iso);
+          var fn = window.findNode ? window.findNode(el.getAttribute('data-node-id')) : null, dd = (fn && fn.node && di) ? fbDurOf(fn.node, di) : null;
+          var HP = (window.TG && window.TG.HOUR_PX) || 60;
+          if (dd != null && dd / 60 * HP < 18) el.style.height = Math.max(10, Math.round(dd / 60 * HP)) + 'px';
+        } catch (x) { }
+      }
+      var h = parseFloat(el.style.height) || el.offsetHeight;
+      var fs = (el.classList.contains('fb-inside') && h > 0 && h < 30) ? Math.max(8, Math.min(13, Math.round(14 - (30 - h) / 2))) : 0;
+      if (fs) { el.classList.add('fb-fs'); el.style.setProperty('--fb-fs', fs + 'px'); }
+      else if (el.classList.contains('fb-fs')) { el.classList.remove('fb-fs'); el.style.removeProperty('--fb-fs'); }
+    }
+  }
+  window.__fbFonts = fbFonts;
+  /* card 180: a task fitted to the session's end covers the session's bottom edge, and a press there shortened the TASK. In
+     the last 10 px of a session the session's edge wins; anywhere higher the task's own handle works as before. On WINDOW,
+     capture: the task's resize listens on document (capture) and would start first. */
+  window.addEventListener('pointerdown', function (e) {
+    try {
+      var rz = e.target && e.target.closest ? e.target.closest('.tgresize') : null;
+      if (!rz || e.__fbFwd) return;
+      var chip = rz.closest('.tgevent.fb-inside'), col = chip && chip.closest('.tgcol');
+      if (!chip || !col) return;
+      var bid = chip.getAttribute('data-fb-in'), band = bid ? col.querySelector('.fb-band[data-fb="' + bid + '"]') : null;
+      var grip = band && band.querySelector('.fb-grip.bot');
+      if (!grip) return;
+      var br = band.getBoundingClientRect(), cr = chip.getBoundingClientRect();
+      if (Math.abs(cr.bottom - br.bottom) > 3 || e.clientY < br.bottom - 10) return;
+      e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      var fw = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY,
+        screenX: e.screenX, screenY: e.screenY, button: 0, buttons: 1, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true });
+      fw.__fbFwd = true;
+      grip.dispatchEvent(fw);
+    } catch (x) { }
+  }, true);
   /* card 179: a task the session does not hold keeps its time and is drawn BESIDE the session, in a lane of its own; the
      session's own tasks share the session's lane. One owner for these positions: it runs after every marking. */
   function fbLanes() {
@@ -44079,12 +44352,19 @@ body[data-fb="on"] .fb-band { display: block; }
       try { cancel(); } catch (e) {}
     }
     var p = document.querySelectorAll('.fb-pop'), i;
-    for (i = 0; i < p.length; i++) p[i].parentNode.removeChild(p[i]);
+    for (i = 0; i < p.length; i++) {
+      /* CARD 181: a dial's own question that came up less than 0.7 s ago has not been seen yet - Done, or a press outside, that
+         was already on its way closes the panel and leaves the question. It used to go with it, and the new hour was lost. */
+      if (p[i].__dialAt && Date.now() - p[i].__dialAt < 700) continue;
+      p[i].parentNode.removeChild(p[i]);
+    }
   }
   window.__fbCloseEditor = closeEditor;
 
   function openEditor(bl, anchor, at) {
     closeEditor();
+    var edIso0 = window.__fbEditorIso;
+    function edDay() { return bl.date || edIso0 || window.selectedDate; }   /* card 181: like From / To (fix F) */
     var pop = document.createElement('div');
     pop.className = 'fb-pop';
     pop.setAttribute('data-fb-edit', bl.id);
@@ -44317,7 +44597,15 @@ body[data-fb="on"] .fb-band { display: block; }
         r.appendChild(t);
         return;
       }
-      var sp = window.buildTimeSpinner(bl[key], function (v) {
+      var sp = window.buildTimeSpinner(bl[key], function onDial(v) {
+        if (window.__dialPress && repeats(bl)) {   /* card 181 */
+          var after = function () {
+            document.removeEventListener('pointerup', after, true); document.removeEventListener('pointercancel', after, true);
+            setTimeout(function () { onDial(v); }, 80);
+          };
+          document.addEventListener('pointerup', after, true); document.addEventListener('pointercancel', after, true);
+          return;
+        }
         var trial = { from: bl.from, to: bl.to };
         trial[key] = v;
         if (toMin(trial.from) >= toMin(trial.to)) {
@@ -44345,12 +44633,15 @@ body[data-fb="on"] .fb-band { display: block; }
            its own question (one question at a time). Another session's one-off change leaves it open. */
         if (fbPend && (fbPend.bl.id === bl.id || (repeats(bl) && dIso))) dropPend(false);
         var cPlan = carryPlan(bl, dIso, { from: bl.from, to: bl.to }, trial); /* card 157 */
-        askScope(bl, dIso, pop, function (target) {
+        var wasOpen = pop.isConnected;   /* card 181 */
+        askScope(bl, dIso, wasOpen ? pop : bandOn(bl.id, dIso), function (target) {
           target[key] = v; carryApply(cPlan, target === bl); save(); redrawAll();   /* card 164 */
           /* the editor is now pointed at the copy, so further edits in this
              panel keep going to the one day the operator chose */
-          if (target !== bl) { closeEditor(); openEditor(target, null, null); }
+          if (target !== bl && wasOpen) { closeEditor(); openEditor(target, null, null); }
         });
+        var qn = document.querySelector('.fb-scope[data-fb-scope="' + bl.id + '"]');
+        if (qn) qn.__dialAt = Date.now();   /* card 181: see closeEditor */
       });
       r.appendChild(sp);
     }
@@ -44381,7 +44672,7 @@ body[data-fb="on"] .fb-band { display: block; }
          day is split off, `bl` is the template and the values live on the copy. */
       var cur = (typeof current === 'function') ? current() : bl;
       var ms = window.__fbRemainingMs
-        ? window.__fbRemainingMs(cur, window.selectedDate) : null;
+        ? window.__fbRemainingMs(cur, edDay()) : null;
       /* BOARD 30 CARD 8: the countdown belongs to whichever face is set - a
          length (timer) or a moment (untilAt). Reading bl.timer alone made the
          button say "Off" while an Until was counting down. */
@@ -44436,7 +44727,7 @@ body[data-fb="on"] .fb-band { display: block; }
        session that does not repeat is written directly, as before. */
     function setTimer(next) {
       var target = bl;
-      var iso = window.selectedDate;
+      var iso = edDay();
       if (repeats(bl) && iso) {
         var ex = splitOccurrence(bl, iso);
         if (ex) target = ex;
@@ -44459,7 +44750,7 @@ body[data-fb="on"] .fb-band { display: block; }
         target.timerRangFor = null;
         /* which day this run belongs to - so it does not appear on the other
            days a repeating session lands on */
-        target.timerStartedIso = window.selectedDate ||
+        target.timerStartedIso = edDay() ||
                                  (window.todayISO ? window.todayISO() : null);
         target.timerDoneAt = null;
       } else {
@@ -44497,7 +44788,7 @@ body[data-fb="on"] .fb-band { display: block; }
     function current() {
       if (!bl) return bl;
       if (!repeats(bl)) return bl;
-      var iso = window.selectedDate;
+      var iso = edDay();
       if (!iso) return bl;
       var list = store() || [], i;
       for (i = 0; i < list.length; i++) {
@@ -44567,7 +44858,7 @@ body[data-fb="on"] .fb-band { display: block; }
     }
     function setUntil(v) {
       var target = bl;
-      var iso = window.selectedDate;
+      var iso = edDay();
       if (repeats(bl) && iso) {
         var ex = splitOccurrence(bl, iso);
         if (ex) target = ex;
@@ -44636,8 +44927,14 @@ body[data-fb="on"] .fb-band { display: block; }
        a construction-time scroll cannot reach it. */
     var uArmed = false;
     if (window.buildTimeSpinner) {
-      var uSp = window.buildTimeSpinner(untilOf(bl) || bl.to || '10:00', function (v) {
+      var uSp = window.buildTimeSpinner(untilOf(bl) || window.__nowHM(), function (v) {   /* card 181: was the session's end */
         if (!uArmed) return;             /* built, not chosen - write nothing */
+        /* CARD 181: the dial starts at now, so on the way to 11:10 it passes times already gone - they rang at once */
+        if ((edDay() || window.todayISO()) === window.todayISO() && v <= window.__nowHM()) {
+          if (untilOf(current())) setUntil(null);
+          fbHint('Pick a time later than now');
+          return;
+        }
         try { if (window.plannerUnlockAudio) window.plannerUnlockAudio(); } catch (_) { }
         /* 2026-09-28, operator: "it gives me a pop up that says it's after the
            session ends, and then it doesn't work... the little marking there is
@@ -44667,6 +44964,7 @@ body[data-fb="on"] .fb-band { display: block; }
       uSp.addEventListener('mousedown',  function () { uArmed = true; }, true);
       uSp.addEventListener('touchstart', function () { uArmed = true; }, true);
       uSp.addEventListener('keydown',    function () { uArmed = true; }, true);
+      uSp.addEventListener('wheel',      function () { uArmed = true; }, true);   /* card 181: a mouse wheel turned it and saved nothing */
       (function () {
         var aps = uSp.querySelectorAll('.rt1-ampm button'), z;
         for (z = 0; z < aps.length; z++) {
@@ -44713,6 +45011,7 @@ body[data-fb="on"] .fb-band { display: block; }
     function paintUntil() {
       var c = (typeof current === 'function') ? current() : bl;
       uClear.style.visibility = c.untilAt ? 'visible' : 'hidden';
+      var ud = uWrap.querySelector('.rt1'); if (ud) ud.classList.toggle('rt1-unset', !c.untilAt);   /* card 181 */
     }
     paintUntil();
     /* the second note is gone: the one line above the Timer row now covers both.
@@ -44862,6 +45161,7 @@ body[data-fb="on"] .fb-band { display: block; }
            1500px, with 200px spare). The row is respected by the PLACER, which
            only moves the panel down when the full-size panel still fits. */
         var room = window.innerHeight - 16;
+        pop.style.maxHeight = ''; pop.style.overflowY = '';   /* card 181: measure it uncapped, or the second pass undoes the first */
         pop.style.setProperty('--fbk', '1.5');
         pop.style.setProperty('--fbr', '22px');
         /* offsetHeight, not scrollHeight: with overflow gone they agree, but
@@ -45176,7 +45476,23 @@ body[data-fb="on"] .fb-band { display: block; }
   /* One time control, used by every field that sets a time: the alarm it started in,
      Edit Activity's Time, and both ends of a focus block. Hour and minute are real
      scrollers - wheel, drag, or click a neighbour - and nothing pops up. */
+/* CARD 181 - operator 2026-12-23: "the time should always start as the time of the current time ... this applies to any
+   timing sequence." The one owner of a picker's starting time when nothing is chosen yet. */
+window.__nowHM = function () {
+  var d = new Date();
+  return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+};
+/* a snooze that ends now (or earlier) hides nothing: say so in the box and stay open. true = good to go */
+window.__snoozeLater = function (hhmm, sub) {
+  var now = window.__nowHM();
+  if (String(hhmm) > now) return true;
+  var p = now.split(':'), h = +p[0];
+  sub.textContent = 'Pick a time later than now (' + ((h % 12) || 12) + ':' + p[1] + (h < 12 ? ' AM' : ' PM') + ')';
+  sub.classList.add('warn');
+  return false;
+};
 function buildCompactTime(initHHMM, onPick, onCancel) {
+  if (!initHHMM) initHHMM = window.__nowHM();   /* card 181 */
   // Parse initHHMM as 24-hour 'HH:MM'; default '09:00' on missing/unparseable
   var hour24 = 9;
   var minute = 0;
@@ -45324,7 +45640,7 @@ function buildCompactTime(initHHMM, onPick, onCancel) {
       if (buildClear) { clearTimeout(buildClear); buildClear = null; }
     }, true);
 
-    var parts = String(initTime || '09:00').split(':');
+    var parts = String(initTime || window.__nowHM()).split(':');   /* card 181 */
     var h24 = parseInt(parts[0], 10); if (isNaN(h24)) h24 = 9;
     var mins = parseInt(parts[1], 10); if (isNaN(mins)) mins = 0;
     var isPm = h24 >= 12;
@@ -45344,6 +45660,20 @@ function buildCompactTime(initHHMM, onPick, onCancel) {
       return v;
     }
 
+    /* CARD 181: a press anywhere outside, or the popup closing, takes the dial's value at once. The 90 ms settle timer used to
+       run after the dial had left the page, read scrollTop 0 and save 1 o'clock. */
+    var pend = [], dead = false, born = Date.now();
+    function flush() { for (var q = 0; q < pend.length; q++) pend[q](); }
+    function flushPressed() { window.__dialPress = true; try { flush(); } finally { window.__dialPress = false; } }
+    wrap.__flush = flush;
+    wrap.__kill = function () { dead = true; };
+    wrap.__value = function () { var hh = (h12 % 12) + (isPm ? 12 : 0); return ('0' + hh).slice(-2) + ':' + ('0' + mins).slice(-2); };
+    function outside(e) {
+      if (!wrap.isConnected && (wrap.__seen || Date.now() - born > 3000)) { document.removeEventListener('pointerdown', outside, true); return; }
+      if (wrap.isConnected) wrap.__seen = true;
+      if (!wrap.contains(e.target)) flushPressed();
+    }
+    document.addEventListener('pointerdown', outside, true);
     function spinner(values, current, pick) {
       var box = document.createElement('div');
       box.className = 'rt1-spin';
@@ -45361,23 +45691,52 @@ function buildCompactTime(initHHMM, onPick, onCancel) {
       var pad2 = document.createElement('div');
       pad2.className = 'rt1-pad';
       box.appendChild(pad2);
-      function mark() {
-        var idx = Math.round(box.scrollTop / ROW);
-        if (idx < 0) idx = 0;
-        if (idx > values.length - 1) idx = values.length - 1;
+      /* CARD 181: the row as it is drawn NOW, and the size the dial was last seated at. A scroll that comes with a new size is the
+         layout's, not a person's: the dial goes back to its value and nothing is saved (turning the phone changed a session). */
+      var cur = sel, seatRow = 0, seatBox = 0;
+      function rowH() { var f = box.querySelector('.rt1-row'); return (f && f.offsetHeight) || ROW; }
+      function light(idx) {
         var rows = box.querySelectorAll('.rt1-row'), k;
         for (k = 0; k < rows.length; k++) rows[k].className = (k === idx) ? 'rt1-row on' : 'rt1-row';
+      }
+      function resized() { return box.clientHeight && (rowH() !== seatRow || box.clientHeight !== seatBox); }
+      function seat() {
+        if (!box.isConnected || !box.clientHeight) return;
+        seatRow = rowH(); seatBox = box.clientHeight;
+        box.scrollTop = cur * seatRow; light(cur);
+      }
+      function mark() {
+        var idx = Math.round(box.scrollTop / rowH());
+        if (idx < 0) idx = 0;
+        if (idx > values.length - 1) idx = values.length - 1;
+        light(idx);
         return idx;
       }
-      var timer = null;
+      if (window.ResizeObserver) {
+        var ro = new ResizeObserver(function () { if (resized()) seat(); });
+        ro.observe(box); if (box.querySelector('.rt1-row')) ro.observe(box.querySelector('.rt1-row'));
+      }
+      var timer = null, last = sel;
+      function settle() {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (dead) return;
+        var idx = last;
+        if (box.isConnected && box.clientHeight) {   /* card 181: off the page -> the last row seen */
+          if (resized()) { seat(); return; }
+          idx = mark(); box.scrollTop = idx * rowH();
+        }
+        if (idx === cur) return;                     /* back where it was: nothing to save */
+        cur = idx;
+        pick(values[idx]);
+      }
+      pend.push(function () { if (timer) settle(); });
       box.addEventListener('scroll', function () {
-        mark();
+        if (box.isConnected && box.clientHeight) {
+          if (resized()) { seat(); last = cur; return; }
+          last = mark();
+        }
         if (timer) clearTimeout(timer);
-        timer = setTimeout(function () {
-          var idx = mark();
-          box.scrollTop = idx * ROW;
-          pick(values[idx]);
-        }, 90);
+        timer = setTimeout(settle, 90);
       });
       /* 2026-09-28: `sel * ROW` assumes the row height never changes after the
          spinner is built. It now does - the focus editor scales its dials down
@@ -45400,7 +45759,7 @@ function buildCompactTime(initHHMM, onPick, onCancel) {
          The centring was only ever cosmetic (a highlight sitting one row high in
          a shrunken panel). Matching mark()'s arithmetic is what makes the value
          right, and the value is what matters. */
-      setTimeout(function () { box.scrollTop = sel * ROW; mark(); }, 0);
+      setTimeout(seat, 0);   /* card 181 */
       return box;
     }
 
@@ -45520,6 +45879,21 @@ function buildCompactTime(initHHMM, onPick, onCancel) {
      --fb-w is that inline width, handed over by markInside(); 12 px off it = 6 px each side. */
   width: calc(var(--fb-w, 100%) - 12px) !important;
 }
+/* card 180: a short chip inside a session - smaller text, down to 8 px, and less padding so the title still shows */
+:root body[data-fb="on"] .tgevent.fb-inside.fb-fs,
+:root body[data-fb="on"] #dayView .tgevent.fb-inside.fb-fs .tgevent-title,
+:root body[data-fb="on"] #weekGrid .tgevent.fb-inside.fb-fs .tgevent-title,
+:root body[data-fb="on"] .tgevent.fb-inside.fb-fs .tgevent-title,
+:root body[data-fb="on"] .tgevent.fb-inside.fb-fs .tgevent-time {
+  font-size: var(--fb-fs, 14px) !important;
+  line-height: 1.15 !important;
+}
+:root body[data-fb="on"] .tgevent.fb-inside.fb-fs { padding-top: 1px !important; padding-bottom: 0 !important; }
+:root body[data-fb="on"] .tgevent.fb-inside.fb-fs .tgevent-title {
+  white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; display: block !important;
+  overflow-wrap: normal !important; word-break: normal !important;
+}
+:root body[data-fb="on"] .tgevent.fb-inside.fb-fs .tgevent-time { display: none !important; }
 /* a flagged stranger keeps its amber edge - that mark still has to read */
 :root body[data-fb="on"] #dayView .tgevent.fb-inside.fb-bad,
 :root body[data-fb="on"] #weekGrid .tgevent.fb-inside.fb-bad,
@@ -48883,7 +49257,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     bl.timerRangFor = bl.timerStartedAt || bl.timerRangFor || Date.now();
     bl.timerStartedAt = null;
     /* an Until has no clock to clear, so ending its run is recorded here */
-    if (bl.untilAt) bl.untilRangFor = bl.untilIso + ' ' + bl.untilAt;
+    if (bl.untilAt && bl.untilDoneAt) bl.untilRangFor = bl.untilIso + ' ' + bl.untilAt;   /* card 181: only the time that rang - a new one set meanwhile still rings */
     if (window.Store) window.Store.save();
     /* the editor button must stop saying "Time is up" */
     try { if (window.__fbRepaintTimer) window.__fbRepaintTimer(); } catch (e) { }
@@ -49723,6 +50097,8 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     if (!rec) return;
     var node = locate(rec, kind);
     if (!node) return;
+    if (window.__trackerStart && !node.time) node.time = window.__trackerStart;   /* card 181 */
+    window.__trackerStart = null;
     syncTracker(rec, kind, node);
     if (window.Store) window.Store.save();
     if (window.renderAll) window.renderAll();
@@ -50899,7 +51275,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     chip('1 hr', plus(1));
     chip('3 hrs', plus(3));
     chip('Rest of today', '23:59');
-    tin.value = plus(1);
+    tin.value = window.__nowHM();   /* card 181: was one hour from now */
     /* CARD 139 - operator, 2026-12-03: "can you make the time for the snooze
        timing same as the timing picture I gave you". The same hour : minute
        dials the task's Time row uses (window.buildTimeSpinner), right in the
@@ -50913,7 +51289,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
         row.style.alignItems = 'center';
       } catch (e) { tin.style.display = ''; }
     }
-    go.onclick = function () { commit(tin.value); };
+    go.onclick = function () { if (window.__snoozeLater(tin.value, sub)) commit(tin.value); };   /* card 181 */
 
     ea.insertBefore(pan, subsBlock.nextSibling);
     if (pan.scrollIntoView) pan.scrollIntoView({block: 'nearest'});
@@ -52960,7 +53336,8 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       row.appendChild(b);
     });
     wrap.appendChild(row);
-    var t = h('input'); t.type = 'time'; t.value = (n && n.time) || '09:00'; t.className = 'gtime2';
+    var t = h('input'); t.type = 'time'; t.value = (n && n.time) || window.__nowHM(); t.className = 'gtime2';   /* card 181 */
+    if (window.buildTimeSpinner) { t.style.display = 'none'; wrap.appendChild(window.buildTimeSpinner(t.value, function (v) { t.value = v; })); }
     wrap.appendChild(t);
     wrap.appendChild(btn('Save', 'gsmall gprimary', function () {
       if (!days.length) { if (window.toast) window.toast('Pick at least one day.'); return; }
