@@ -3579,7 +3579,7 @@ main#main {
                                      starts below the clock (the blur fades out by ~105 until re-added)
      icon added again             -> solid clock bar: inset 0, nothing to pad, every tab sharp
    The shell OWNS the top inset now, one place instead of one rule per tab; Plan's toolbar keeps only its
-   10 px. Heights: min(100lvh, 100dvh + the inset). Re-added icon: 100vh/100lvh count the clock bar (WebKit
+   10 px. Heights: min(100lvh, 100dvh + the inset) - CHANGED by card 183, below. Re-added icon: 100vh/100lvh count the clock bar (WebKit
    316008, the page would run 62 px past the bottom) while 100dvh is right. Icon added before: 100dvh and
    innerHeight can start 62 px SHORT at a cold launch while 100lvh is right - the formula takes whichever is
    true. Never innerHeight: in a Home Screen app it can shrink to the keyboard and squeeze the whole app. */
@@ -3601,17 +3601,22 @@ main#main {
     display: block; position: fixed; left: 0; right: 0; top: 0;
     height: calc(env(safe-area-inset-top, 0px) + var(--ios-fade, 44px)); background-color: #16181c; z-index: 2147483000;
   }
+  /* CARD 183, 2026-12-23, operator: "On the phone, it's not taking the whole screen it should. There is a block in the middle."
+     After the keyboard closes or an app switch, 100dvh can stay hundreds of px short on iOS 26 (WebKit 322900); the body was 460 of
+     956. A clock inset means the page is drawn under the clock = the whole screen = 100lvh, so the inset is multiplied to take 100dvh out
+     of min(). No inset (icon added again): 100dvh, and never less than the page's own box. The panes below FILL, they do not add up. */
   :root[data-ios-app] body {
-    height: min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) !important;
+    box-sizing: border-box !important;
+    height: max(100%, min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px) * 100))) !important;
     padding-top: calc(env(safe-area-inset-top, 0px) + var(--ios-fade, 44px)) !important;
   }
   :root[data-ios-app] #main {
-    height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px) - var(--chrome-top, 0px)) !important;
+    height: auto !important; flex: 1 1 0 !important; min-height: 0 !important;   /* card 183 */
   }
   :root[data-ios-app] body[data-bb="settings"] aside#treePane,
+  :root[data-ios-app] body[data-bb="alarms"] aside#treePane,   /* card 183: the Alarms pane ended under its last line, a darker block below */
   :root[data-ios-app] body[data-habits-left="1"] aside#treePane {
-    height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px)) !important;
-    max-height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px)) !important;
+    height: auto !important; max-height: none !important; flex: 1 1 0 !important;   /* card 183 */
   }
   /* Plan's toolbar added the inset itself (card 97: 22 px + inset, card 99 on Plan: 10 px + inset).
      The shell pads it now, so each keeps only its own base. */
@@ -3620,7 +3625,7 @@ main#main {
   /* the build line: the Calendar tab keeps the room, the Setting header shows it */
   :root[data-ios-app] body[data-bb="day"] #calTopbar { display: none !important; }
   :root[data-ios-app] #modalHost .modal {
-    max-height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px))) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px) - 150px) !important;
+    max-height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px) * 100)) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px) - 150px) !important;   /* card 183 */
   }
   /* windows (the task editor, Create an alarm, confirms) centre in a full-screen backdrop that kept 20 px at
      the top and knew nothing of the clock: the editor's title sat at 21 px, under it (measured on live). */
@@ -3631,6 +3636,11 @@ main#main {
      row only cleared the bar because the screen was tall. With the clock bar taking 62 px of real screen it
      would sit 8 px under the bar (measured: Sign out bottom 795, bar top 787 at 440 x 894). Room to scroll
      the last row clear. */
+  /* card 183: these two lists run behind the tab bar - room to scroll the last row clear, as Setting already has */
+  :root[data-ios-app] body[data-bb="alarms"] #alarmsList,
+  :root[data-ios-app] body[data-habits-left="1"] #habitsLeft {
+    padding-bottom: calc(14px + 74px + env(safe-area-inset-bottom, 0px)) !important;
+  }
   :root[data-ios-app] #settingsPane .sp-body {
     padding-bottom: calc(14px + 74px + env(safe-area-inset-bottom, 0px)) !important;
   }
@@ -7806,7 +7816,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-23 18:40</span>
+    <span id="buildStamp">build 2026-12-23 20:03</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -44274,7 +44284,7 @@ body[data-fb="on"] .fb-band { display: block; }
   window.__fbDismissed = dismissed;
 
   /* ---------- the editor ---------- */
-  function closeEditor() {
+  function closeEditor(keepNew) {   /* card 182: only Done and a press outside keep a question that just came up */
     if (window.__fbScopeCancel && document.querySelector('.fb-scope')) {
       var cancel = window.__fbScopeCancel; window.__fbScopeCancel = null;
       try { cancel(); } catch (e) {}
@@ -44283,7 +44293,7 @@ body[data-fb="on"] .fb-band { display: block; }
     for (i = 0; i < p.length; i++) {
       /* CARD 181: a dial's own question that came up less than 0.7 s ago has not been seen yet - Done, or a press outside, that
          was already on its way closes the panel and leaves the question. It used to go with it, and the new hour was lost. */
-      if (p[i].__dialAt && Date.now() - p[i].__dialAt < 700) continue;
+      if (keepNew === true && p[i].__dialAt && Date.now() - p[i].__dialAt < 700) continue;
       p[i].parentNode.removeChild(p[i]);
     }
   }
@@ -44529,7 +44539,12 @@ body[data-fb="on"] .fb-band { display: block; }
         if (window.__dialPress && repeats(bl)) {   /* card 181 */
           var after = function () {
             document.removeEventListener('pointerup', after, true); document.removeEventListener('pointercancel', after, true);
-            setTimeout(function () { onDial(v); }, 80);
+            setTimeout(function () {
+              /* card 182: that press opened the Delete box or another session's panel - not the moment to ask */
+              var ed = document.querySelector('.fb-pop[data-fb-edit]');
+              if (document.getElementById('fbDelBox') || (ed && ed.getAttribute('data-fb-edit') !== bl.id)) return;
+              onDial(v);
+            }, 80);
           };
           document.addEventListener('pointerup', after, true); document.addEventListener('pointercancel', after, true);
           return;
@@ -44566,7 +44581,7 @@ body[data-fb="on"] .fb-band { display: block; }
           target[key] = v; carryApply(cPlan, target === bl); save(); redrawAll();   /* card 164 */
           /* the editor is now pointed at the copy, so further edits in this
              panel keep going to the one day the operator chose */
-          if (target !== bl && wasOpen) { closeEditor(); openEditor(target, null, null); }
+          if (target !== bl && pop.isConnected) { closeEditor(); openEditor(target, null, null); }
         });
         var qn = document.querySelector('.fb-scope[data-fb-scope="' + bl.id + '"]');
         if (qn) qn.__dialAt = Date.now();   /* card 181: see closeEditor */
@@ -44988,7 +45003,7 @@ body[data-fb="on"] .fb-band { display: block; }
     var done = document.createElement('button');
     done.type = 'button';
     done.textContent = 'Done';
-    done.addEventListener('click', function () { closeEditor(); });
+    done.addEventListener('click', function () { closeEditor(true); });
     foot.appendChild(del);
     foot.appendChild(done);
     pop.appendChild(foot);
@@ -45246,7 +45261,7 @@ body[data-fb="on"] .fb-band { display: block; }
      __fbAskScope and __fbOpenEditor already are. */
   window.__fbSameWhen = sameWhen;
 
-  document.addEventListener('click', function () { closeEditor(); });
+  document.addEventListener('click', function () { closeEditor(true); });
 
   /* repaint whenever the calendar is rebuilt */
   (function hook() {
