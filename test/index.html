@@ -95,7 +95,7 @@
     var data = JSON.parse(raw);
     var w = data && data.settings && data.settings.treeWidth;
     if (window.__treeDesktop()) w = window.__treeDefaultW();
-    if (typeof w === 'number' && isFinite(w) && w >= 220 && w <= 900) {
+    if (window.__treeDesktop() && typeof w === 'number' && isFinite(w) && w >= 220 && w <= 900) {   /* card 187 */
       var s = document.getElementById('prepaintLayout');
       if (s) { s.textContent = 'aside#treePane{width:' + w + 'px;flex:0 0 ' + w + 'px;}'; }
     }
@@ -2390,10 +2390,15 @@ aside#treePane { overflow-y: auto; }
 
 /* Dragging an event on the time grid. */
 .tgevent.tgdragging {
-  box-shadow: 0 6px 16px rgba(0,0,0,0.25);
-  z-index: 20;
+  box-shadow: 0 6px 16px rgba(0,0,0,0.45), 0 0 0 1.5px #4d8bff;   /* card 186 */
+  z-index: 60 !important;
   cursor: grabbing;
 }
+/* over the task list: it will go back */
+.tgevent.tgdragging.tgout { opacity: .35 !important; }
+body.tg-moving, body.tg-moving * { cursor: grabbing !important; }
+#tgDragTime { position: fixed; z-index: 2147483000; pointer-events: none; padding: 2px 8px; border-radius: 6px; background: #2f6feb; color: #fff;
+  font: 600 12px/17px ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 .tgevent { cursor: grab; touch-action: none; user-select: none; }
 
 /* Delete confirmation dialog. */
@@ -5391,71 +5396,91 @@ body[data-bb="settings"][data-sp-sub] #spBack {
 }
 #spBack .chev { color: #7c8cf0; font-size: 24px; line-height: 15px; margin-top: -4px; }
 /* the four tabs: two by two, the Settings card with its icon tile and the count where a row keeps its hint */
-body[data-sp-sub] #treeDrawer { padding: 4px 11px 0 !important; margin: 0 !important; border: 0 !important; background: none !important; overflow: visible !important; flex: 0 0 auto !important; }
-body[data-sp-sub="restore"] #treeDrawer { display: none !important; }
-body[data-sp-sub] #treeDrawer #treeViews { display: grid !important; grid-template-columns: 1fr 1fr; gap: 10px !important; padding: 0 !important; margin: 0 !important; border: 0 !important; }
-body[data-sp-sub] #treeDrawer #treeViews::before { content: 'Your work'; grid-column: 1 / -1; padding: 14px 13px 0; margin-bottom: -6px;
+body[data-bb="settings"][data-sp-sub] #treeDrawer { padding: 4px 11px 0 !important; margin: 0 !important; border: 0 !important; background: none !important; overflow: visible !important; flex: 0 0 auto !important; }
+body[data-bb="settings"][data-sp-sub="restore"] #treeDrawer { display: none !important; }
+body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews { display: grid !important; grid-template-columns: 1fr 1fr; gap: 10px !important; padding: 0 !important; margin: 0 !important; border: 0 !important; }
+body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews::before { content: 'Your work'; grid-column: 1 / -1; padding: 14px 13px 0; margin-bottom: -6px;
   font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #6b7280; }
-body[data-sp-sub] #treeDrawer #treeViews .treeview-btn {
+body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews .treeview-btn {
   display: flex !important; align-items: center; width: 100% !important; max-width: none !important; height: auto !important; min-height: 56px; margin: 0 !important;
   padding: 12px 13px !important; background: linear-gradient(180deg, #262a33 0%, #1f232a 100%) !important; border: 1px solid #333945 !important;
   border-radius: 13px !important; box-shadow: 0 4px 14px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.045);
   color: #e6e8ec !important; font-size: 14.5px !important; font-weight: 400 !important; text-align: left !important; justify-content: flex-start !important;
 }
-body[data-sp-sub] #treeDrawer #treeViews .treeview-btn.on { border-color: #5e6ad2 !important; background: linear-gradient(180deg, #2a3050 0%, #232842 100%) !important; }
-body[data-sp-sub] #treeDrawer #treeViews .treeview-btn .view-count { margin-left: auto; color: #8a8f98; font-size: 13px; }
+body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews .treeview-btn.on { border-color: #5e6ad2 !important; background: linear-gradient(180deg, #2a3050 0%, #232842 100%) !important; }
+body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews .treeview-btn .view-count { margin-left: auto; color: #8a8f98; font-size: 13px; }
 /* one icon tile for the tabs and the cards, the same tile as a Settings row */
-body[data-sp-sub] #treeDrawer #treeViews .treeview-btn::before, body[data-sp-sub] #treeRoot .trashitem::before {
+body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews .treeview-btn::before, body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem::before {
   content: '\2713'; flex: 0 0 auto; width: 30px; height: 30px; margin-right: 11px; display: inline-flex; align-items: center; justify-content: center;
   border-radius: 9px; background: rgba(94,106,210,.14); color: #7c8cf0; font-size: 15px; font-weight: 600; line-height: 1;
 }
-body[data-sp-sub] #treeDrawer #treeViews .treeview-btn:nth-child(1)::before, body[data-sp-sub] #treeRoot[data-view="pastdue"] .trashitem::before { content: '!'; }
-body[data-sp-sub] #treeDrawer #treeViews .treeview-btn:nth-child(3)::before, body[data-sp-sub] #treeRoot[data-view="deleted"] .trashitem::before { content: '\00D7'; font-size: 19px; }
-body[data-sp-sub] #treeDrawer #treeViews .treeview-btn:nth-child(4)::before, body[data-sp-sub] #treeRoot[data-view="undo"] .trashitem::before { content: '\21BA'; }
-body[data-sp-sub] #treeRoot[data-view="restore"] .trashitem::before { content: '\2912'; }
+body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews .treeview-btn:nth-child(1)::before, body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="pastdue"] .trashitem::before { content: '!'; }
+body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews .treeview-btn:nth-child(3)::before, body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="deleted"] .trashitem::before { content: '\00D7'; font-size: 19px; }
+body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews .treeview-btn:nth-child(4)::before, body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="undo"] .trashitem::before { content: '\21BA'; }
+body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="restore"] .trashitem::before { content: '\2912'; }
 /* the list: a heading, then cards. The last one scrolls clear of the tab bar */
-body[data-sp-sub] #treeRoot { padding: 0 0 calc(88px + env(safe-area-inset-bottom, 0px)) !important; }
-body[data-sp-sub] #treeRoot .trashlist { gap: 10px !important; padding: 4px 11px 4px !important; overflow: visible !important; }
-body[data-sp-sub] #treeRoot .trashlist::before { padding: 14px 13px 0; margin-bottom: -6px; font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #6b7280; }
-body[data-sp-sub] #treeRoot[data-view="pastdue"] .trashlist::before { content: 'Past due'; }
-body[data-sp-sub] #treeRoot[data-view="completed"] .trashlist::before { content: 'Completed'; }
-body[data-sp-sub] #treeRoot[data-view="deleted"] .trashlist::before { content: 'Deleted'; }
-body[data-sp-sub] #treeRoot[data-view="undo"] .trashlist::before { content: 'Undo'; }
-body[data-sp-sub] #treeRoot[data-view="restore"] .trashlist::before { content: 'Your backups'; }
+body[data-bb="settings"][data-sp-sub] #treeRoot { padding: 0 0 calc(88px + env(safe-area-inset-bottom, 0px)) !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashlist { gap: 10px !important; padding: 4px 11px 4px !important; overflow: visible !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashlist::before { padding: 14px 13px 0; margin-bottom: -6px; font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #6b7280; }
+body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="pastdue"] .trashlist::before { content: 'Past due'; }
+body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="completed"] .trashlist::before { content: 'Completed'; }
+body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="deleted"] .trashlist::before { content: 'Deleted'; }
+body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="undo"] .trashlist::before { content: 'Undo'; }
+body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="restore"] .trashlist::before { content: 'Your backups'; }
 /* a card: tile | name over its grey line | pen | buttons */
-body[data-sp-sub] #treeRoot .trashitem {
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem {
   display: grid !important; grid-template-columns: 30px auto 1fr auto auto auto; align-items: center !important; column-gap: 0 !important; row-gap: 3px !important;
   min-height: 58px; padding: 13px 13px !important; background: linear-gradient(180deg, #262a33 0%, #1f232a 100%) !important;
   border: 1px solid #333945 !important; border-radius: 13px !important; box-shadow: 0 4px 14px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.045);
   color: #e6e8ec; font-size: 15px !important;
 }
-body[data-sp-sub] #treeRoot .trashitem::before { grid-column: 1; grid-row: 1 / span 2; margin: 0; }
-body[data-sp-sub] #treeRoot .trashitem .t-title, body[data-sp-sub] #treeRoot .trashitem .trashitem-title {
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem::before { grid-column: 1; grid-row: 1 / span 2; margin: 0; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .t-title, body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .trashitem-title {
   grid-column: 2 / 4; grid-row: 1; margin-left: 12px; white-space: normal !important; line-height: 1.3 !important; overflow-wrap: anywhere; font-size: 15px !important;
 }
 /* a name with nothing under it sits in the middle of its card */
-body[data-sp-sub] #treeRoot[data-view="pastdue"] .t-title, body[data-sp-sub] #treeRoot[data-view="completed"] .t-title { grid-row: 1 / span 2 !important; }
-body[data-sp-sub] #treeRoot .trashitem .past-when { display: none !important; }
-body[data-sp-sub] #treeRoot .trashitem .undo-was { grid-column: 2; grid-row: 2; margin: 0 0 0 12px !important; font-size: 12.5px !important; color: #8a8f98 !important; }
-body[data-sp-sub] #treeRoot .trashitem .undo-when { grid-column: 2 / 4; grid-row: 2; margin: 0 0 0 12px !important; font-size: 12.5px !important; color: #8a8f98 !important; }
-body[data-sp-sub] #treeRoot .trashitem .undo-was + .undo-when { grid-column: 3; margin-left: 0 !important; }
-body[data-sp-sub] #treeRoot .trashitem .undo-was + .undo-when::before { content: '\00A0\00B7\00A0'; }
-body[data-sp-sub] #treeRoot .trashitem .trashitem-date { grid-column: 2 / 4; grid-row: 2; margin-left: 12px; font-size: 12.5px !important; color: #8a8f98 !important; }
-body[data-sp-sub] #treeRoot .trashitem .tree-notepen { grid-column: 4; grid-row: 1 / span 2; margin: 0 2px 0 8px !important; }
-body[data-sp-sub] #treeRoot .trashitem button { grid-column: 5; grid-row: 1 / span 2; margin: 0 0 0 8px !important; }
-body[data-sp-sub] #treeRoot .trashitem .trashitem-restore, body[data-sp-sub] #treeRoot .trashitem .done-undo, body[data-sp-sub] #treeRoot .trashitem .trashitem-purge {
+body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="pastdue"] .t-title, body[data-bb="settings"][data-sp-sub] #treeRoot[data-view="completed"] .t-title { grid-row: 1 / span 2 !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .past-when { display: none !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .undo-was { grid-column: 2; grid-row: 2; margin: 0 0 0 12px !important; font-size: 12.5px !important; color: #8a8f98 !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .undo-when { grid-column: 2 / 4; grid-row: 2; margin: 0 0 0 12px !important; font-size: 12.5px !important; color: #8a8f98 !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .undo-was + .undo-when { grid-column: 3; margin-left: 0 !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .undo-was + .undo-when::before { content: '\00A0\00B7\00A0'; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .trashitem-date { grid-column: 2 / 4; grid-row: 2; margin-left: 12px; font-size: 12.5px !important; color: #8a8f98 !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .tree-notepen { grid-column: 4; grid-row: 1 / span 2; margin: 0 2px 0 8px !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem button { grid-column: 5; grid-row: 1 / span 2; margin: 0 0 0 8px !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .trashitem-restore, body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .done-undo, body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .trashitem-purge {
   height: 32px !important; padding: 0 11px !important; font-size: 13px !important; border-radius: 9px !important; border: 0 !important;
   background: rgba(94,106,210,.16) !important; color: #a5b0f7 !important;
 }
-body[data-sp-sub] #treeRoot .trashitem .trashitem-purge { grid-column: 6; margin-left: 6px !important; background: rgba(217,106,106,.13) !important; color: #e07b7b !important; }
-body[data-sp-sub] #treeRoot .trashitem .pastdue-clock { width: 34px !important; height: 34px !important; border-radius: 9px !important; background: rgba(94,106,210,.16) !important; color: #a5b0f7 !important; }
-body[data-sp-sub] #treeRoot .trashitem .pastdue-clock svg { width: 16px; height: 16px; }
-body[data-sp-sub] #treeRoot .trash-empty { padding: 18px 15px; text-align: left; font-size: 14px; line-height: 1.4; color: #8a8f98; background: linear-gradient(180deg, #262a33 0%, #1f232a 100%);
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .trashitem-purge { grid-column: 6; margin-left: 6px !important; background: rgba(217,106,106,.13) !important; color: #e07b7b !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .pastdue-clock { width: 34px !important; height: 34px !important; border-radius: 9px !important; background: rgba(94,106,210,.16) !important; color: #a5b0f7 !important; }
+body[data-bb="alarms"] #treeViews { display: none !important; }   /* card 185: the task-history tabs landed under the alarms */
+@media (max-width: 700px) { .datepop-inline { max-width: min(420px, calc(100vw - 16px)) !important; box-sizing: border-box !important; } }   /* card 185: its right edge was cut on a narrow phone */
+body[data-sp-sub] #treeRoot { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important; }   /* also while turned sideways... */
+@media (max-height: 500px) { body[data-sp-sub]:not([data-bb="settings"]) #treeRoot { padding-bottom: 44px !important; } }   /* ...where the bar is not over the list */
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem { scroll-margin-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+/* card 185: one tap on the clock - two real buttons under the name (they shared the clock's own square) */
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem button.pastdue-chip {
+  grid-row: 3 !important; grid-column: 2 !important; justify-self: start; height: 34px !important; min-width: 76px !important; margin: 9px 0 0 12px !important; padding: 0 14px !important;
+  font-size: 13.5px !important; border-radius: 9px !important; border: 0 !important; background: rgba(94,106,210,.16) !important; color: #a5b0f7 !important;
+}
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem button.pastdue-chip:first-of-type { grid-column: 3 !important; margin-left: 8px !important; }   /* Tomorrow is first in the row */
+/* a phone on its side: the four tabs in one low line, so the list has the room */
+@media (max-height: 500px) {
+  body[data-bb="settings"][data-sp-sub] #spBack { padding: 7px 13px; }
+  body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews { grid-template-columns: repeat(4, 1fr); gap: 6px !important; padding-top: 6px !important; }
+  body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews::before { display: none; }
+  body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews .treeview-btn { min-height: 34px; padding: 5px 9px !important; font-size: 12.5px !important; }
+  body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews .treeview-btn::before { display: none; }
+}
+@media (max-height: 500px) and (min-width: 901px) { body[data-bb="settings"][data-sp-sub] #treeDrawer #treeViews { grid-template-columns: 1fr 1fr; } }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trashitem .pastdue-clock svg { width: 16px; height: 16px; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .trash-empty { padding: 18px 15px; text-align: left; font-size: 14px; line-height: 1.4; color: #8a8f98; background: linear-gradient(180deg, #262a33 0%, #1f232a 100%);
   border: 1px solid #333945; border-radius: 13px; }
-body[data-sp-sub] #treeRoot .del-emptyall, body[data-sp-sub] #treeRoot .del-showmore {
+body[data-bb="settings"][data-sp-sub] #treeRoot .del-emptyall, body[data-bb="settings"][data-sp-sub] #treeRoot .del-showmore {
   width: calc(100% - 22px) !important; margin: 6px 11px 4px !important; padding: 15px !important; font-size: 15px !important; border-radius: 13px !important;
   background: linear-gradient(180deg, #262a33 0%, #1f232a 100%) !important; border: 1px solid #333945 !important; box-shadow: 0 4px 14px rgba(0,0,0,.38); }
-body[data-sp-sub] #treeRoot .del-emptyall { color: #d96a6a !important; }
+body[data-bb="settings"][data-sp-sub] #treeRoot .del-emptyall { color: #d96a6a !important; }
 /* ===================================================== CARD 109, 2026-11-25
    Operator: "the delete button is no longer working".
 
@@ -7964,7 +7989,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-23 21:57 TEST</span>
+    <span id="buildStamp">build 2026-12-24 16:17 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -11664,7 +11689,7 @@ window.renderHabits = function () {
 
     var savedWidth = Store.data.settings && Store.data.settings.treeWidth;
     if (window.__treeDesktop && window.__treeDesktop() && !window.__treeDragged) savedWidth = window.__treeDefaultW(); /* card 156 */
-    if (savedWidth) {
+    if (savedWidth && window.__treeDesktop()) {   /* card 187 */
       treePane.style.width = savedWidth + 'px';
       treePane.style.flexBasis = savedWidth + 'px';
     }
@@ -11702,6 +11727,7 @@ window.renderHabits = function () {
     });
 
     window.addEventListener('resize', function () {
+      if (!window.__treeDesktop()) return;   /* card 187: stacked - applyWidth clears it */
       var w = treePane.offsetWidth;
       var max = Math.floor(window.innerWidth * 0.6);
       if (w > max) {
@@ -12116,7 +12142,7 @@ titleDiv.className='tgevent-title';
 titleDiv.textContent=item.entry.title;
 div.appendChild(timeDiv);
 div.appendChild(titleDiv);
-div.draggable=true;/* 2026-11-05, operator: "activities is not moving up and down in the timing". MEASURED on the live build: .tgevent rendered 847x60 with draggable=false, hard-coded here, while a dragstart listener sat two lines below and tgWireDrops listened for drop + dataTransfer. No drag could ever START, so the drop code never ran and the block appeared to snap back - it had never moved. One word. */div.dataset.nodeId=(item.entry.node?item.entry.node.id:item.entry.id);
+div.draggable=false;/* CARD 186: the browser's own drag left the task in place and dropped it at the POINTER's time; m43 below moves the task itself, on the computer as on the phone. */ /* 2026-11-05, operator: "activities is not moving up and down in the timing". MEASURED on the live build: .tgevent rendered 847x60 with draggable=false, hard-coded here, while a dragstart listener sat two lines below and tgWireDrops listened for drop + dataTransfer. No drag could ever START, so the drop code never ran and the block appeared to snap back - it had never moved. One word. */div.dataset.nodeId=(item.entry.node?item.entry.node.id:item.entry.id);
 div.addEventListener('click',function(entry){
 return function(){
 setInstanceDone(entry,!entry.done);
@@ -12656,61 +12682,154 @@ renderAll();
     return best ? best.el : null;
   }
 
+  /* ===================================================================== CARD 186
+     2026-12-23, operator: "trying to move the tasks up and down is difficult it looks like there is not much intervals that it
+     allows it to move". The task follows the pointer in 5-minute steps counted from the TASK, not from the pointer, and what is
+     drawn while held is exactly what is saved. */
+  var STEP = 5, edgeRaf = 0, last = null;
+  function minToPx(m) { return m * window.TG.HOUR_PX / 60; }
+  function hhmm(m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2); }
+  function label(m) { var h = Math.floor(m / 60); return ((h % 12) || 12) + ':' + ('0' + (m % 60)).slice(-2) + (h < 12 ? ' AM' : ' PM'); }
+  function tag(show) {
+    var t = document.getElementById('tgDragTime');
+    if (!show) { if (t) t.remove(); return; }
+    if (!t) { t = document.createElement('div'); t.id = 'tgDragTime'; document.body.appendChild(t); }
+    t.textContent = label(drag.min);
+    var r = drag.el.getBoundingClientRect(), top = r.top - t.offsetHeight - 3;
+    if (top < 4) top = r.bottom + 3;
+    t.style.left = Math.round(Math.max(4, Math.min(r.left, window.innerWidth - t.offsetWidth - 4))) + 'px';
+    t.style.top = Math.round(top) + 'px';
+  }
+  function scroller(el) {
+    for (var p = el && el.parentElement; p && p !== document.body; p = p.parentElement) {
+      var o = getComputedStyle(p).overflowY;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight + 4) return p;
+    }
+    return null;
+  }
+  /* held at the very top or bottom of the grid, it scrolls under the task - the session drag's own rules (card 169): only after the
+     pointer came 12 px or more nearer that edge than where it was pressed, only in the last 14 px, only after half a second there, and
+     by the clock. Starting at once ran a one-step nudge on by an hour or more. */
+  var EDGE = 14, WAIT = 500, RAMP = 700, V0 = 60, V1 = 300, since = 0, eT = 0, acc = 0;
+  function edges() {
+    edgeRaf = 0;
+    if (!drag || !drag.moved || !last) return;
+    var sc = scroller(drag.el), dir = 0, depth = 0;
+    if (sc && !drag.out) {
+      var r = sc.getBoundingClientRect(), bot = Math.min(r.bottom, window.innerHeight);
+      if (drag.startY - last.y >= 12 && last.y < r.top + EDGE) { dir = -1; depth = r.top + EDGE - last.y; }
+      else if (last.y - drag.startY >= 12 && last.y > bot - EDGE) { dir = 1; depth = last.y - bot + EDGE; }
+    }
+    if (!dir) { since = eT = acc = 0; }
+    else {
+      var now = performance.now();
+      if (!since) since = now;
+      var held = now - since, dt = eT ? Math.min(50, now - eT) : 0;
+      eT = now;
+      if (held >= WAIT && dt > 0) {
+        acc += (V0 + (V1 - V0) * Math.min(1, depth / EDGE) * Math.min(1, (held - WAIT) / RAMP)) * dt / 1000;
+        var step = Math.floor(acc);
+        if (step >= 1) { acc -= step; sc.scrollTop += dir * step; place(last.x, last.y); }
+      }
+    }
+    edgeRaf = requestAnimationFrame(edges);
+  }
+  /* a wheel, or anything else that scrolls the grid while it is held: the task stays under the pointer and says its new time */
+  document.addEventListener('scroll', function () { if (drag && drag.moved && last) place(last.x, last.y); }, true);
+  /* well to the side of the calendar (over the task list): letting go there means "never mind", as it always did */
+  function outside(x) {
+    var cols = document.querySelectorAll('.tgcol'), l = Infinity, r = -Infinity;
+    for (var i = 0; i < cols.length; i++) { var c = cols[i].getBoundingClientRect(); if (c.width && c.height) { l = Math.min(l, c.left); r = Math.max(r, c.right); } }
+    return x < l - 60 || x > r + 40;
+  }
+  function place(x, y) {
+    if (!drag.el.isConnected) {                        /* a sync redrew the calendar meanwhile: take the task's new chip */
+      var again = [].filter.call(document.querySelectorAll('.tgevent'), function (q) { return q.dataset.nodeId === drag.id && q.getBoundingClientRect().height > 0; })[0];
+      if (!again) return;
+      drag.el = again; again.classList.add('tgdragging');
+    }
+    drag.out = outside(x);
+    drag.el.classList.toggle('tgout', drag.out);
+    if (drag.out) { tag(false); return; }
+    var col = columnAt(x, y) || drag.col;
+    if (!col) return;
+    if (col !== drag.el.parentElement) {
+      col.appendChild(drag.el);
+      try { drag.el.setPointerCapture(drag.pid); } catch (err) {}
+    }
+    var top = y - col.getBoundingClientRect().top - drag.grabOffset;
+    var m = Math.round((top / window.TG.HOUR_PX * 60 + window.TG.startHour * 60) / STEP) * STEP;
+    m = Math.max(0, Math.min(24 * 60 - 15, m));
+    drag.min = m; drag.to = col;
+    drag.el.style.top = minToPx(m - window.TG.startHour * 60) + 'px';
+    tag(true);
+  }
+  function stop() {
+    if (edgeRaf) { cancelAnimationFrame(edgeRaf); edgeRaf = 0; }
+    last = null; since = eT = acc = 0; tag(false);
+    document.body.classList.remove('tg-moving');
+  }
+  /* the click the browser sends right after a drag is not a press on anything (the three dots sit under the pointer on a narrow task) */
+  function noClick() {
+    function eat(e) { e.stopPropagation(); e.preventDefault(); }
+    window.addEventListener('click', eat, true);
+    setTimeout(function () { window.removeEventListener('click', eat, true); }, 60);
+  }
+  function putBack() {
+    if (!drag) return;
+    var moved = drag.moved; drag = null; stop();
+    if (moved) { window.__suppressClick = true; setTimeout(function () { window.__suppressClick = false; }, 400); window.renderAll(); }
+  }
+
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
     var ev = e.target.closest ? e.target.closest('.tgevent') : null;
     if (!ev) return;
     var id = ev.dataset.nodeId;
-    if (!id) return;
-    var startCol = ev.closest('.tgcol');
-    drag = { el: ev, id: id, startX: e.clientX, startY: e.clientY,
+    if (!id || !window.findNode(id)) return;           /* an event from another calendar is not ours to move */
+    if (drag) return;                                  /* a second finger: the first one still holds its task */
+    drag = { el: ev, id: id, startX: e.clientX, startY: e.clientY, pid: e.pointerId,
              grabOffset: e.clientY - ev.getBoundingClientRect().top,
-             col: startCol, moved: false };
-    try { ev.setPointerCapture(e.pointerId); } catch (err) {}
+             /* a finger rolls 5-7 px in an ordinary tap: that must open, not move. px before a press becomes a drag */
+             slop: e.pointerType === 'mouse' ? (e.target.closest('.actbtn') ? 6 : 4) : (e.target.closest('.actbtn') ? 10 : 8),
+             col: ev.closest('.tgcol'), moved: false };
   });
 
   document.addEventListener('pointermove', function (e) {
-    if (!drag) return;
+    if (!drag || e.pointerId !== drag.pid) return;
+    if (e.pointerType === 'mouse' && e.buttons === 0) { putBack(); return; }   /* let go where the page could not see it */
     if (!drag.moved) {
       var dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
-      if (dx * dx + dy * dy <= 16) return;
+      if (dx * dx + dy * dy <= drag.slop * drag.slop) return;
       drag.moved = true;
       drag.el.classList.add('tgdragging');
-      drag.el.style.opacity = '0.75';
+      document.body.classList.add('tg-moving');
+      try { drag.el.setPointerCapture(e.pointerId); } catch (err) {}
     }
     e.preventDefault();
-    var col = columnAt(e.clientX, e.clientY) || drag.col;
-    if (!col) return;
-    if (col !== drag.el.parentElement) {
-      col.appendChild(drag.el);
-    }
-    var rect = col.getBoundingClientRect();
-    var top = e.clientY - rect.top - drag.grabOffset;
-    var snapPx = (window.TG.HOUR_PX / 60) * window.TG.SNAP_MIN;
-    top = Math.round(top / snapPx) * snapPx;
-    if (top < 0) top = 0;
-    drag.el.style.top = top + 'px';
+    last = { x: e.clientX, y: e.clientY };
+    place(e.clientX, e.clientY);
+    if (!edgeRaf) edgeRaf = requestAnimationFrame(edges);
   });
 
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && drag && drag.moved) { e.preventDefault(); e.stopPropagation(); putBack(); }
+  }, true);
+
   function finish(e) {
-    if (!drag) return;
-    var d = drag; drag = null;
+    if (!drag || e.pointerId !== drag.pid) return;
+    if (drag.moved) place(e.clientX, e.clientY);
+    if (drag.moved) noClick();
+    if (drag.moved && drag.out) { putBack(); return; }
+    var d = drag; drag = null; stop();
     d.el.classList.remove('tgdragging');
-    d.el.style.opacity = '';
     try { d.el.releasePointerCapture(e.pointerId); } catch (err) {}
     if (!d.moved) return;
-    var adCells = document.querySelectorAll('.tgalldaycell');
-    for (var ai = 0; ai < adCells.length; ai++) {
-      var ar = adCells[ai].getBoundingClientRect();
-      if (ar.width && e.clientX >= ar.left && e.clientX <= ar.right &&
-          e.clientY >= ar.top && e.clientY <= ar.bottom) return;
-    }
-    var col = columnAt(e.clientX, e.clientY) || d.el.closest('.tgcol') || d.col;
-    if (!col) return;
-    var rect = col.getBoundingClientRect();
-    var newTime = window.tgFromY(e.clientY - rect.top - d.grabOffset);
-    var found = window.findNode(d.id);
-    if (!found || !found.node) return;
+    window.__suppressClick = true;
+    setTimeout(function () { window.__suppressClick = false; }, 400);
+    var col = d.to || d.col, found = window.findNode(d.id);
+    if (!col || !found || !found.node) { window.renderAll(); return; }
+    var newTime = hhmm(d.min);
     /* CARD 45: a real mouse drag reaches HERE, not the HTML5 drop handler. Writing
        node.date re-anchors the whole repeat and the rule then pins the item back to
        its own weekday - the "it snaps straight back to today" the operator saw.
@@ -12724,16 +12843,11 @@ renderAll();
     }
     if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, col.dataset.iso);   /* card 179: dropped in = inside */
     window.Store.save();
-    window.__suppressClick = true;
-    setTimeout(function () { window.__suppressClick = false; }, 400);
     window.renderAll();
   }
 
   document.addEventListener('pointerup', finish);
-  document.addEventListener('pointercancel', function () {
-    if (drag) { drag.el.classList.remove('tgdragging'); drag.el.style.opacity = ''; }
-    drag = null;
-  });
+  document.addEventListener('pointercancel', putBack);
 })();
 
 /* ===== m51 ===== */
@@ -16473,7 +16587,8 @@ function surfaceArrivals() {
       b.textContent = '⋮';
       b.title = 'Actions';
       (function (el, b) {
-        b.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+        /* card 186: on a narrow task the dots are most of what can be grabbed - a press that moves drags it, a plain press opens the menu */
+        b.addEventListener('pointerdown', function (e) { if (!el.classList.contains('tgevent')) e.stopPropagation(); });
         b.addEventListener('click', function (e) {
           e.preventDefault(); e.stopPropagation();
           var r = b.getBoundingClientRect();
@@ -17551,7 +17666,16 @@ function surfaceArrivals() {
         ev.preventDefault();
         var b = document.getElementById('btnEmptyTrash');
         if (b) { b.click(); return; }
-        if (window.emptyTrash) window.emptyTrash();
+        /* card 185: its question lived on the button card 6 took away, so one tap emptied everything */
+        var n = trash().length, q = document.createElement('div'), p1 = document.createElement('p');
+        if (!n) return;
+        q.className = 'del-single';
+        p1.textContent = n === 1 ? 'This removes the 1 deleted item.' : 'This removes all ' + n + ' deleted items.';
+        q.appendChild(p1);
+        window.showModal('Empty deleted items', q, [
+          { label: 'Cancel' },
+          { label: 'Empty', onClick: function () { window.emptyTrash(); } }
+        ]);
       });
       root.appendChild(emptyBtn);
     }
@@ -19492,12 +19616,16 @@ function surfaceArrivals() {
   function applyWidth(px, persist) {
     var p = pane();
     if (!p) return;
+    /* CARD 187: at 900 px and under the panes are STACKED, so a flex-basis in px is the tree's HEIGHT - 308 px of a 956 px phone, with an
+       empty block below ("it's not taking the whole screen"). Turning the phone, or a width synced from the computer, did it. */
+    if (!window.__treeDesktop()) { p.style.flex = ''; p.style.flexBasis = ''; p.style.width = ''; p.style.maxWidth = ''; return; }
     var max = Math.round(window.innerWidth * MAXFRAC);
     if (px < MIN) px = MIN;
     if (px > max) px = max;
     p.style.flex = '0 0 ' + px + 'px';
     p.style.width = px + 'px';
     p.style.maxWidth = 'none';
+    if (persist) window.__treeDragW = px;   /* card 187 */
     if (!persist) return; /* card 156: a window resize must never become the saved width */
     try {
       if (window.Store && window.Store.data && window.Store.data.settings) {
@@ -19538,7 +19666,7 @@ function surfaceArrivals() {
       if (!p) return;
       if (window.__treeDesktop() && !window.__treeDragged) { applyWidth(window.__treeDefaultW()); return; }
       var currentWidth = p.getBoundingClientRect().width;
-      applyWidth(Math.round(currentWidth));
+      applyWidth(window.__treeDesktop() && window.__treeDragW ? window.__treeDragW : Math.round(currentWidth));   /* card 187: back to the width that was set */
     });
     var saved = null;
     try { saved = window.Store.data.settings.treeWidth; } catch (e) {}
@@ -22529,6 +22657,7 @@ function firstConnect(remote, rAt, lAt) {
         /* insert BEFORE the clock: Today first, then Tomorrow lands left of it */
         clock.parentNode.insertBefore(c, clock);
       });
+      if (document.body.hasAttribute('data-sp-sub') && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });   /* card 185: clear of the tab bar */
     }
 
     var pdTimer = null;
@@ -39762,6 +39891,7 @@ body[data-habits-left="1"] #habitsLeft {
       if (window.plannerCloseSettings) window.plannerCloseSettings();
       var d = document.getElementById('treeDrawer');
       if (d) { d.hidden = true; d.classList.add('hidden'); }
+      document.body.removeAttribute('data-sp-sub');   /* card 185: leaving Setting ends its list page too */
       if (document.body.getAttribute('data-bb') === 'settings') {
         document.body.removeAttribute('data-bb');
       }
@@ -40052,6 +40182,7 @@ body[data-habits-left="1"] #habitsLeft {
          Choosing Task history must always show task history. */
       window.treeView = 'pastdue';
       if (window.renderTree) window.renderTree();
+      if (window.__spSub) window.__spSub('history');   /* card 185 */
     });
 
     /* 2. Restore a backup - the count comes from the thing it lists, so the
@@ -40065,6 +40196,7 @@ body[data-habits-left="1"] #habitsLeft {
       if (window.plannerOpenSettings) window.plannerOpenSettings();
       window.treeView = 'restore';
       if (window.renderTree) window.renderTree();
+      if (window.__spSub) window.__spSub('restore');   /* card 185 */
     });
 
     /* CARD 177, operator 2026-12-20: "add another 2 button there to show snoozed tasks and focus session". Both open the
@@ -52253,6 +52385,8 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     window.__spView = window.treeView;
     var t = document.querySelector('#spBack .t'); if (t) t.textContent = name === 'restore' ? 'Restore a backup' : 'Task history';
   }
+  /* card 185: only where the Settings window exists (a phone that opened it) - the computer keeps its own panel */
+  window.__spSub = function (name) { if (document.getElementById('settingsPane')) sub(name); };
   window.__openSettingsPane = function () {
     document.body.removeAttribute('data-sp-sub');   /* card 184: the window itself again */
     /* ===================================================================== CARD 99
