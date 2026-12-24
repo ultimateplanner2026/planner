@@ -3625,7 +3625,7 @@ main#main {
   /* the build line: the Calendar tab keeps the room, the Setting header shows it */
   :root[data-ios-app] body[data-bb="day"] #calTopbar { display: none !important; }
   :root[data-ios-app] #modalHost .modal {
-    max-height: calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px) * 100)) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px) - 150px) !important;   /* card 183 */
+    max-height: max(calc(100% - 110px), calc(min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px) * 100)) - env(safe-area-inset-top, 0px) - var(--ios-fade, 44px) - 150px)) !important;   /* card 184: never less than its own backdrop allows */
   }
   /* windows (the task editor, Create an alarm, confirms) centre in a full-screen backdrop that kept 20 px at
      the top and knew nothing of the clock: the editor's title sat at 21 px, under it (measured on live). */
@@ -5308,6 +5308,82 @@ input:focus, textarea:focus, select:focus {
   background: var(--surface, #1c1f26); display: none; flex-direction: column;
 }
 body[data-bb="settings"] #settingsPane { display: flex; }
+/* CARD 184: Task history and Restore a backup draw their lists in the pane UNDER this window - it steps aside for them, and a
+   "< Settings" bar (the window's own header) brings it back; so does the Setting tab. */
+body[data-bb="settings"][data-sp-sub] #settingsPane { display: none; }
+#spBack { display: none; }
+body[data-bb="settings"][data-sp-sub] #spBack {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto; width: 100%; padding: 11px 13px; box-sizing: border-box;
+  border: 0; border-bottom: 1px solid var(--border, #2e323a); border-radius: 0; background: #20242c; color: #e6e8ec;
+  font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer;
+}
+#spBack .chev { color: #7c8cf0; font-size: 24px; line-height: 15px; margin-top: -4px; }
+/* the four tabs: two by two, the Settings card with its icon tile and the count where a row keeps its hint */
+body[data-sp-sub] #treeDrawer { padding: 4px 11px 0 !important; margin: 0 !important; border: 0 !important; background: none !important; overflow: visible !important; flex: 0 0 auto !important; }
+body[data-sp-sub="restore"] #treeDrawer { display: none !important; }
+body[data-sp-sub] #treeDrawer #treeViews { display: grid !important; grid-template-columns: 1fr 1fr; gap: 10px !important; padding: 0 !important; margin: 0 !important; border: 0 !important; }
+body[data-sp-sub] #treeDrawer #treeViews::before { content: 'Your work'; grid-column: 1 / -1; padding: 14px 13px 0; margin-bottom: -6px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #6b7280; }
+body[data-sp-sub] #treeDrawer #treeViews .treeview-btn {
+  display: flex !important; align-items: center; width: 100% !important; max-width: none !important; height: auto !important; min-height: 56px; margin: 0 !important;
+  padding: 12px 13px !important; background: linear-gradient(180deg, #262a33 0%, #1f232a 100%) !important; border: 1px solid #333945 !important;
+  border-radius: 13px !important; box-shadow: 0 4px 14px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.045);
+  color: #e6e8ec !important; font-size: 14.5px !important; font-weight: 400 !important; text-align: left !important; justify-content: flex-start !important;
+}
+body[data-sp-sub] #treeDrawer #treeViews .treeview-btn.on { border-color: #5e6ad2 !important; background: linear-gradient(180deg, #2a3050 0%, #232842 100%) !important; }
+body[data-sp-sub] #treeDrawer #treeViews .treeview-btn .view-count { margin-left: auto; color: #8a8f98; font-size: 13px; }
+/* one icon tile for the tabs and the cards, the same tile as a Settings row */
+body[data-sp-sub] #treeDrawer #treeViews .treeview-btn::before, body[data-sp-sub] #treeRoot .trashitem::before {
+  content: '\2713'; flex: 0 0 auto; width: 30px; height: 30px; margin-right: 11px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 9px; background: rgba(94,106,210,.14); color: #7c8cf0; font-size: 15px; font-weight: 600; line-height: 1;
+}
+body[data-sp-sub] #treeDrawer #treeViews .treeview-btn:nth-child(1)::before, body[data-sp-sub] #treeRoot[data-view="pastdue"] .trashitem::before { content: '!'; }
+body[data-sp-sub] #treeDrawer #treeViews .treeview-btn:nth-child(3)::before, body[data-sp-sub] #treeRoot[data-view="deleted"] .trashitem::before { content: '\00D7'; font-size: 19px; }
+body[data-sp-sub] #treeDrawer #treeViews .treeview-btn:nth-child(4)::before, body[data-sp-sub] #treeRoot[data-view="undo"] .trashitem::before { content: '\21BA'; }
+body[data-sp-sub] #treeRoot[data-view="restore"] .trashitem::before { content: '\2912'; }
+/* the list: a heading, then cards. The last one scrolls clear of the tab bar */
+body[data-sp-sub] #treeRoot { padding: 0 0 calc(88px + env(safe-area-inset-bottom, 0px)) !important; }
+body[data-sp-sub] #treeRoot .trashlist { gap: 10px !important; padding: 4px 11px 4px !important; overflow: visible !important; }
+body[data-sp-sub] #treeRoot .trashlist::before { padding: 14px 13px 0; margin-bottom: -6px; font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #6b7280; }
+body[data-sp-sub] #treeRoot[data-view="pastdue"] .trashlist::before { content: 'Past due'; }
+body[data-sp-sub] #treeRoot[data-view="completed"] .trashlist::before { content: 'Completed'; }
+body[data-sp-sub] #treeRoot[data-view="deleted"] .trashlist::before { content: 'Deleted'; }
+body[data-sp-sub] #treeRoot[data-view="undo"] .trashlist::before { content: 'Undo'; }
+body[data-sp-sub] #treeRoot[data-view="restore"] .trashlist::before { content: 'Your backups'; }
+/* a card: tile | name over its grey line | pen | buttons */
+body[data-sp-sub] #treeRoot .trashitem {
+  display: grid !important; grid-template-columns: 30px auto 1fr auto auto auto; align-items: center !important; column-gap: 0 !important; row-gap: 3px !important;
+  min-height: 58px; padding: 13px 13px !important; background: linear-gradient(180deg, #262a33 0%, #1f232a 100%) !important;
+  border: 1px solid #333945 !important; border-radius: 13px !important; box-shadow: 0 4px 14px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.045);
+  color: #e6e8ec; font-size: 15px !important;
+}
+body[data-sp-sub] #treeRoot .trashitem::before { grid-column: 1; grid-row: 1 / span 2; margin: 0; }
+body[data-sp-sub] #treeRoot .trashitem .t-title, body[data-sp-sub] #treeRoot .trashitem .trashitem-title {
+  grid-column: 2 / 4; grid-row: 1; margin-left: 12px; white-space: normal !important; line-height: 1.3 !important; overflow-wrap: anywhere; font-size: 15px !important;
+}
+/* a name with nothing under it sits in the middle of its card */
+body[data-sp-sub] #treeRoot[data-view="pastdue"] .t-title, body[data-sp-sub] #treeRoot[data-view="completed"] .t-title { grid-row: 1 / span 2 !important; }
+body[data-sp-sub] #treeRoot .trashitem .past-when { display: none !important; }
+body[data-sp-sub] #treeRoot .trashitem .undo-was { grid-column: 2; grid-row: 2; margin: 0 0 0 12px !important; font-size: 12.5px !important; color: #8a8f98 !important; }
+body[data-sp-sub] #treeRoot .trashitem .undo-when { grid-column: 2 / 4; grid-row: 2; margin: 0 0 0 12px !important; font-size: 12.5px !important; color: #8a8f98 !important; }
+body[data-sp-sub] #treeRoot .trashitem .undo-was + .undo-when { grid-column: 3; margin-left: 0 !important; }
+body[data-sp-sub] #treeRoot .trashitem .undo-was + .undo-when::before { content: '\00A0\00B7\00A0'; }
+body[data-sp-sub] #treeRoot .trashitem .trashitem-date { grid-column: 2 / 4; grid-row: 2; margin-left: 12px; font-size: 12.5px !important; color: #8a8f98 !important; }
+body[data-sp-sub] #treeRoot .trashitem .tree-notepen { grid-column: 4; grid-row: 1 / span 2; margin: 0 2px 0 8px !important; }
+body[data-sp-sub] #treeRoot .trashitem button { grid-column: 5; grid-row: 1 / span 2; margin: 0 0 0 8px !important; }
+body[data-sp-sub] #treeRoot .trashitem .trashitem-restore, body[data-sp-sub] #treeRoot .trashitem .done-undo, body[data-sp-sub] #treeRoot .trashitem .trashitem-purge {
+  height: 32px !important; padding: 0 11px !important; font-size: 13px !important; border-radius: 9px !important; border: 0 !important;
+  background: rgba(94,106,210,.16) !important; color: #a5b0f7 !important;
+}
+body[data-sp-sub] #treeRoot .trashitem .trashitem-purge { grid-column: 6; margin-left: 6px !important; background: rgba(217,106,106,.13) !important; color: #e07b7b !important; }
+body[data-sp-sub] #treeRoot .trashitem .pastdue-clock { width: 34px !important; height: 34px !important; border-radius: 9px !important; background: rgba(94,106,210,.16) !important; color: #a5b0f7 !important; }
+body[data-sp-sub] #treeRoot .trashitem .pastdue-clock svg { width: 16px; height: 16px; }
+body[data-sp-sub] #treeRoot .trash-empty { padding: 18px 15px; text-align: left; font-size: 14px; line-height: 1.4; color: #8a8f98; background: linear-gradient(180deg, #262a33 0%, #1f232a 100%);
+  border: 1px solid #333945; border-radius: 13px; }
+body[data-sp-sub] #treeRoot .del-emptyall, body[data-sp-sub] #treeRoot .del-showmore {
+  width: calc(100% - 22px) !important; margin: 6px 11px 4px !important; padding: 15px !important; font-size: 15px !important; border-radius: 13px !important;
+  background: linear-gradient(180deg, #262a33 0%, #1f232a 100%) !important; border: 1px solid #333945 !important; box-shadow: 0 4px 14px rgba(0,0,0,.38); }
+body[data-sp-sub] #treeRoot .del-emptyall { color: #d96a6a !important; }
 /* ===================================================== CARD 109, 2026-11-25
    Operator: "the delete button is no longer working".
 
@@ -7816,7 +7892,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-23 20:03</span>
+    <span id="buildStamp">build 2026-12-23 21:57</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -16825,9 +16901,16 @@ function surfaceArrivals() {
 
   var base = window.renderTree;
   window.renderTree = function () {
+    /* card 184: inside Setting a lit tab pressed again keeps its list - going to the plan would leave an empty page */
+    if (document.body.getAttribute('data-bb') === 'settings' && document.body.hasAttribute('data-sp-sub')) {
+      if (window.treeView === 'active') window.treeView = window.__spView || 'pastdue';
+      window.__spView = window.treeView;
+    }
     var r = base.apply(this, arguments);
     buildBar();
     applyView();
+    var rt = document.getElementById('treeRoot');
+    if (rt) rt.setAttribute('data-view', window.treeView || 'active');
     return r;
   };
 
@@ -17270,7 +17353,14 @@ function surfaceArrivals() {
       if (isNaN(tb)) tb = 0;
       return tb - ta;
     });
-    if (t.length === 0) return;
+    if (t.length === 0) {
+      if (document.body.hasAttribute('data-sp-sub')) {   /* card 184: say so, as the other three lists do */
+        var de = document.createElement('div'); de.className = 'trashlist';
+        var dm = document.createElement('div'); dm.className = 'trash-empty'; dm.textContent = 'Nothing deleted.';
+        de.appendChild(dm); root.appendChild(de);
+      }
+      return;
+    }
     /* ============================================================= CARD 111
        Operator 2026-11-25, with a picture of 35 items: "its not fixed the
        deleted box still has a scroll."
@@ -18782,6 +18872,9 @@ function surfaceArrivals() {
     pop.style.removeProperty('max-height'); pop.style.removeProperty('overflow-y');
     /* a popup hanging off a phone's edge widens innerWidth/innerHeight themselves; the page's own box does not move */
     var de = document.documentElement, VW = Math.min(window.innerWidth, de.clientWidth || 1e9), VH = Math.min(window.innerHeight, de.clientHeight || 1e9);
+    /* card 184: in the iPhone app innerHeight can stay short after the keyboard - the body is the screen; and never under the clock */
+    var ios = de.getAttribute('data-ios-app'), minTop = 8;
+    if (ios) { VH = Math.max(VH, Math.round(document.body.getBoundingClientRect().height)); minTop = Math.max(8, parseFloat(getComputedStyle(document.body).paddingTop) || 0); }
     var bar = document.getElementById('bottomBar'), br = bar && bar.getBoundingClientRect();
     if (br && br.height && br.width >= VW * .9 && br.top > VH / 2) VH = Math.min(VH, br.top);   /* the phone's bottom bar is drawn over it */
     if (pop.__stay) {                            /* a month arrow: never move, only stop at the bottom edge */
@@ -18792,13 +18885,13 @@ function surfaceArrivals() {
       }
       return;
     }
-    var room = VH - 16, r = pop.getBoundingClientRect();
+    var room = VH - 8 - minTop, r = pop.getBoundingClientRect();
     if (r.height > room) {
       pop.style.setProperty('max-height', room + 'px', 'important');
       pop.style.setProperty('overflow-y', 'auto', 'important');
       r = pop.getBoundingClientRect();
     }
-    var want = Math.max(8, Math.min(r.top, VH - 8 - r.height)), cur = parseFloat(getComputedStyle(pop).top);
+    var want = Math.max(minTop, Math.min(r.top, VH - 8 - r.height)), cur = parseFloat(getComputedStyle(pop).top);
     if (Math.abs(want - r.top) > 0.5 && !isNaN(cur)) pop.style.setProperty('top', Math.round(cur + want - r.top) + 'px', 'important');
     var wantX = Math.max(8, Math.min(r.left, VW - 8 - r.width)), curX = parseFloat(getComputedStyle(pop).left);
     if (Math.abs(wantX - r.left) > 0.5 && !isNaN(curX)) pop.style.setProperty('left', Math.round(curX + wantX - r.left) + 'px', 'important');
@@ -51952,6 +52045,17 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     body.className = 'sp-body';
     pane.appendChild(head); pane.appendChild(body);
     host.appendChild(pane);
+    var back = document.createElement('button');   /* card 184 */
+    back.type = 'button'; back.id = 'spBack';
+    back.innerHTML = '<span class="chev">\u2039</span><span class="t"></span>';
+    back.setAttribute('aria-label', 'Back to Settings');
+    back.addEventListener('click', function () {
+      document.body.removeAttribute('data-sp-sub');
+      window.treeView = 'active';
+      if (window.renderTree) window.renderTree();
+      window.__openSettingsPane();
+    });
+    host.insertBefore(back, host.firstChild);
     pane.__pill = pill; pane.__body = body; pane.__build = bl;
     return pane;
   }
@@ -52019,12 +52123,14 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       if (window.plannerOpenSettings) window.plannerOpenSettings();
       window.treeView = 'pastdue';
       if (window.renderTree) window.renderTree();
+      sub('history');
     });
     row(body, 'Restore a backup', saved ? (saved + ' saved') : '', function () {
       document.body.setAttribute('data-bb', 'plan');
       if (window.plannerOpenSettings) window.plannerOpenSettings();
       window.treeView = 'restore';
       if (window.renderTree) window.renderTree();
+      sub('restore');
     });
 
     group(body, 'Calendar');
@@ -52070,7 +52176,13 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     }, true);
   }
 
+  function sub(name) {                              /* card 184 */
+    document.body.setAttribute('data-sp-sub', name);
+    window.__spView = window.treeView;
+    var t = document.querySelector('#spBack .t'); if (t) t.textContent = name === 'restore' ? 'Restore a backup' : 'Task history';
+  }
   window.__openSettingsPane = function () {
+    document.body.removeAttribute('data-sp-sub');   /* card 184: the window itself again */
     /* ===================================================================== CARD 99
        Operator 2026-11-25: "once I go to a different icon and click back on
        setting, it brings back the habits setting inside of the setting."
