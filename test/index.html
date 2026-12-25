@@ -7989,7 +7989,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-25 00:23 TEST</span>
+    <span id="buildStamp">build 2026-12-25 15:09 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -21405,6 +21405,26 @@ function firstConnect(remote, rAt, lAt) {
     return id;
   }
 
+  /* card 190: everything else a task stores - its repeat rule, alarms, formatted note, goal fields... Empty values count as absent
+     (drawing fills some in), and so does anything that is only about this screen (__*). */
+  var HASHED = {id:1, children:1, collapsed:1, at:1, by:1, clock:1, pk:1, pat:1, noteOut:1, treeKeep:1, title:1, notes:1, kind:1, done:1,
+    priority:1, date:1, time:1, endDate:1, block:1, duration:1, areaId:1, tags:1, reminder:1, style:1, fbIn:1, fbDur:1};
+  function restOf(v, inner) {
+    if (v == null || v === '' || v === false) return '';
+    if (typeof v !== 'object') return JSON.stringify(v);
+    if (Array.isArray(v)) return v.length ? '[' + v.map(function (y) { return restOf(y, 1); }).join(',') + ']' : '';
+    var ks = Object.keys(v).sort(), out = [], i, r;
+    for (i = 0; i < ks.length; i++) {
+      if (ks[i].indexOf('__') === 0 || (!inner && HASHED[ks[i]])) continue;
+      r = restOf(v[ks[i]], 1);
+      if (r) out.push(ks[i] + ':' + r);
+    }
+    return out.length ? '{' + out.join(';') + '}' : '';
+  }
+  /* where a task sits: its parent and the one just above. `places` = where each was after the last save or merge here. */
+  var places = {}, placed = false;
+  function placeOf(e) { return (e.parentId == null ? '' : String(e.parentId)) + '|' + (e.prev == null ? '' : String(e.prev)); }
+
   function hashOf(node) {
     var s = [node.title,node.notes,node.kind,node.done,node.priority,node.date,
       node.time,node.endDate,node.block,node.duration,node.repeat,node.areaId,
@@ -21414,7 +21434,7 @@ function firstConnect(remote, rAt, lAt) {
       JSON.stringify(node.reminder||null),JSON.stringify(node.style||null),
       JSON.stringify(node.fbIn||null),   /* card 179: which focus session it was dragged into */
       JSON.stringify(node.fbDur||null)   /* card 180: its length that day, shortened by its session */
-      ].join('|') + (node.treeKeep ? '|k' + node.treeKeep : '');   /* card 189 */
+      ].join('|') + (node.treeKeep ? '|k' + node.treeKeep : '') + restOf(node);   /* cards 189, 190 */
     var h = 5381, i;
     for (i = 0; i < s.length; i++) { h = ((h << 5) + h + s.charCodeAt(i)) | 0; }
     return String(h);
@@ -21473,9 +21493,12 @@ function firstConnect(remote, rAt, lAt) {
          takes content by `at` and place by `pat`, independently. A task seen for the first time only
          records where it is. */
       if (!e.tomb) {
-        var pk = (e.parentId == null ? '' : String(e.parentId)) + '|' + (e.prev == null ? '' : String(e.prev));
+        /* card 190: moved = not where it was after the last save or merge HERE. Its own pk can be out of date after a merge (the one
+           above it came from the other device); taking that for a move undid a real one. The first look after a load only records. */
+        var pk = placeOf(e), was = places.hasOwnProperty(id) ? places[id] : (placed ? e.node.pk : pk);
         if (e.node.pk === undefined) e.node.pk = pk;
-        else if (e.node.pk !== pk) { e.node.pk = pk; e.node.pat = Date.now(); }
+        else if (was !== pk) { e.node.pk = pk; e.node.pat = Date.now(); }
+        places[id] = pk;
       }
       if (!e.node.clock) { next = next + 1; e.node.clock = next; e.node.by = dev;
         e.node.at = Date.now(); hashes[id] = h; continue; }
@@ -21483,6 +21506,7 @@ function firstConnect(remote, rAt, lAt) {
         e.node.by = dev; e.node.at = Date.now(); }
       hashes[id] = h;
     }
+    placed = true;                       /* card 190 */
     d.clock = next; d.deviceId = dev; d.version = 3;
     syncTrack(d);
   };
@@ -21494,6 +21518,21 @@ function firstConnect(remote, rAt, lAt) {
     if (!d) return;
     var c = collect(d), id;
     for (id in c.map) { if (c.map.hasOwnProperty(id)) hashes[id] = hashOf(c.map[id].node); }
+  };
+
+  /* CARD 190, 2026-12-25: receiving a change is not editing it. Without this the next save here saw every task and session that
+     had just arrived as different from the last save, stamped them "edited now, on this device", and that copy then beat a
+     later edit made on the other device. Call it with the merged copy, after stampClocks() and the merge. */
+  window.__tookIn = function (d) {
+    if (!d) return;
+    var c = collect(d), id;
+    places = {}; placed = true;
+    for (id in c.map) {
+      if (!c.map.hasOwnProperty(id)) continue;
+      hashes[id] = hashOf(c.map[id].node);
+      if (!c.map[id].tomb) places[id] = placeOf(c.map[id]);
+    }
+    syncPrev = syncItems(d);
   };
 
   /* Undo puts a whole earlier copy back. A task it moves back still carries the position record it had
@@ -21998,7 +22037,8 @@ function firstConnect(remote, rAt, lAt) {
            has the newer content (at) - see stampClocks. A tie keeps the content winner's place. */
         if (!la.tomb && !rb.tomb) {
           var pla = Number(la.node.pat) || 0, prb = Number(rb.node.pat) || 0;
-          var posSide = (pla !== prb) ? (pla > prb ? la : rb) : contentSide;
+          var posSide = (pla !== prb) ? (pla > prb ? la : rb) : rb;   /* card 190: no newer move on either side - the cloud's place, so
+                                                                          every device ends in the same order (a move made here is stamped) */
           if (posSide !== contentSide) {
             w.parentId = posSide.parentId; w.index = posSide.index; w.prev = posSide.prev;
             w.node.pat = posSide.node.pat; w.node.pk = posSide.node.pk;
@@ -22191,6 +22231,12 @@ function firstConnect(remote, rAt, lAt) {
         merged[k] = res;
       })(lists[li]);
     }
+    /* card 190: a once-per-planner pass that ran anywhere has run. An empty browser signing in counts as the newer copy, dropped
+       these, and every pass ran again. */
+    ['fbInMig', 'treeKeepMig', 'fbPairMend'].forEach(function (f) {
+      var x = local[f], y = remote[f];
+      if (x || y) merged[f] = (x && y) ? (String(x) < String(y) ? x : y) : (x || y);
+    });
     merged.sync = syncMergeRegisters(local.sync, remote.sync);
     syncApply(merged, local, remote, merged.sync);
     return merged;
@@ -31677,6 +31723,7 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
                row can say "rolled over from Saturday".
                Proven by bisection: disabling that one assignment took idle writes 1->0. */
             if (k.indexOf('__') === 0) continue;
+            if (k === 'exceptions' && Array.isArray(v[k]) && !v[k].length) continue;   /* card 190: drawing adds an empty one */
             out.push(JSON.stringify(k) + ':' + canon(v[k], depth + 1, k));
           }
           return '{' + out.join(',') + '}';
@@ -31901,6 +31948,7 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
             setBase(uid, stamp);
             if (contentSig(merged) !== sigRead) {
               window.Store.data = merged;
+              window.__tookIn(merged);   /* card 190 */
               try { localStorage.setItem('planner.data.v1', JSON.stringify(merged)); } catch (e) {}
               try { if (typeof window.Store.emit === 'function') window.Store.emit(); } catch (e) {}
               if (typeof window.renderAll === 'function') { try { window.renderAll(); } catch (e) {} }
@@ -31974,9 +32022,12 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
            holding the operator's writing and no tasks had it destroyed by the next pull.
            Merging with an empty local copy yields the remote anyway, so the replace branch
            bought nothing and cost data. There is no path here that discards local work. */
+        window.stampClocks();                          /* card 190: this device's own changes first... */
         window.Store.data = (typeof window.mergePlanner === 'function')
           ? window.mergePlanner(window.Store.data, remote)
           : remote;
+        window.__tookIn(window.Store.data);            /* ...then what arrived is known, not edited here */
+        try { if (window.__fbMend) window.__fbMend(); } catch (e) {}
         /* this device now holds everything in that cloud copy */
         try { setBase(auth.currentUser.uid, snap.get('updatedAt')); } catch (e) {}
         /* 2026-09-15: upload only when this device holds something the cloud copy does not. Every pull
@@ -32037,11 +32088,13 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
          the demo BEFORE merging, so it is never folded into the operator's own tree.
          2026-09-21, after the same report three times. */
       if (window.__dropDemoIfReal) window.__dropDemoIfReal(remote);
+      window.stampClocks();                            /* card 190: as in pull() */
       var before = canonSig(window.Store.data);
       var merged = window.mergePlanner(window.Store.data, remote);
       setBase(uid, remoteV);
       if (canonSig(merged) === before) return;
       window.Store.data = merged;
+      window.__tookIn(merged);                         /* card 190 */
       try { localStorage.setItem('planner.data.v1', JSON.stringify(merged)); } catch (e) {}
       try { if (typeof window.Store.emit === 'function') window.Store.emit(); } catch (e) {}
       if (typeof window.renderAll === 'function') { try { window.renderAll(); } catch (e) {} }
@@ -42215,6 +42268,53 @@ body[data-fb="on"] .fb-band { display: block; }
     return null;
   }
   window.__fbMoveSessionDay = moveSessionDay;
+
+  /* CARD 190, once per planner, after a pull: tasks the sync left behind when their session moved to a later day go to it.
+     `e.s` is the session they were dragged into: the box itself, or the weekly one whose day was moved (that day is in its
+     skip list, and the box made for the new day carries its name). */
+  window.__fbMend = function () {
+    var D = window.Store && window.Store.data, list = store() || [], hit = 0;
+    if (!D || D.fbPairMend || !window.todayISO) return 0;
+    var today = window.todayISO(), lo = addDaysIso(today, -14), recent = addDaysIso(today, -2);
+    function boxOf(sid, d) {
+      var b = fbById(sid), i, o, one = null;
+      if (!b) return null;
+      if (b.date) return b;
+      if (!b.skip || b.skip.indexOf(d) === -1) return null;
+      if ((D.trash || []).some(function (t) { return t && t.sessionData && (t.sessionData.skipAdded || []).some(function (x) {
+        return x && x.id === sid && x.iso === d; }); })) return null;            /* that day was deleted, not moved: its tasks stay */
+      for (i = 0; i < list.length; i++) {
+        o = list[i];
+        if (!o || !o.date || o.parentId || o.date <= d || o.date > addDaysIso(d, 7) || o.name !== b.name || (o.branchId || null) !== (b.branchId || null) || (o.color || null) !== (b.color || null)) continue;
+        if (one) return null;                                /* two of them: not mine to choose */
+        one = o;
+      }
+      return one;
+    }
+    (function walk(a) {
+      for (var i = 0; i < (a || []).length; i++) {
+        var n = a[i], d = n && n.date, e = d && n.fbIn && typeof n.fbIn === 'object' ? n.fbIn[d] : null;
+        if (!n) continue;
+        if (e && e.s && !n.done && n.time && !carryHasRepeat(n) && d >= lo && toMin(n.time) === toMin(e.t) && !fbOwnerOf(n, d)) {
+          var o = boxOf(e.s, d), m = toMin(n.time);
+          if (o && o.date > d && o.date >= recent && m >= toMin(o.from) && m < endMin(o.to)) {
+            var shown = window.__treeLater && !window.__treeLater(n, today);
+            if (n.fbDur && fbHas(n.fbDur, d)) { n.fbDur[o.date] = n.fbDur[d]; delete n.fbDur[d]; }
+            if (n.endDate) { try { n.endDate = addDaysIso(n.endDate, dayDiff(d, o.date)); } catch (x) { } }
+            delete n.fbIn[d];
+            n.date = o.date; n.fbIn[o.date] = { s: o.id, t: e.t };
+            if (shown) n.treeKeep = o.date;
+            n.at = (Number(n.at) || 0) + 1; n.clock = D.clock = (Number(D.clock) || 0) + 1; n.by = window.plannerDeviceId();
+            hit++;
+          }
+        }
+        walk(n.children);
+      }
+    })(D.tree);
+    D.fbPairMend = new Date().toISOString();
+    window.__tookIn(D);          /* stamped above, one tick after its last edit - not "edited now" */
+    return hit;
+  };
 
   /* ===================================================================== CARD 172
      2026-12-19, operator: the three dots tasks have, on a focus session, with only Snooze and Reschedule - "same
