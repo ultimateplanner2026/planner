@@ -7917,7 +7917,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-24 19:36</span>
+    <span id="buildStamp">build 2026-12-25 00:23</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -9563,6 +9563,10 @@ document.addEventListener("DOMContentLoaded", function() {
     var parentArr, targetParent;
     if (targetRow) {
       var targetId = targetRow.dataset.id;
+      /* card 189: the drag-over refuses these two, the drop did not - it removed the task and pushed it into itself, lost */
+      if (targetId === draggedId || (function under(l) {      /* not isDescendant(): it says yes to everything for a task with no children list */
+        return (l || []).some(function (k) { return k && (k.id === targetId || under(k.children)); });
+      })(node.children)) return;
       var targetFound = findNode(targetId);
       if (!targetFound) return;
       targetParent = targetFound.parent;
@@ -10377,6 +10381,7 @@ window.renderMonth = function () {
           const found = window.findNode(nodeId);
           if (found && found.node) {
             found.node.date = isoVal;
+            window.__treeKeep(found.node);   /* card 189 */
             window.Store.save();
             window.renderAll();
           }
@@ -10588,6 +10593,7 @@ function buildDayColumn(blockKey, blockLabel, entries, dateISO) {
       found.node.date = dateISO;
     }
     found.node.block = blockKey;
+    window.__treeKeep(found.node);   /* card 189 */
     window.Store.save();
     window.renderAll();
   });
@@ -11865,7 +11871,51 @@ window.renderHabits = function () {
 })();
 
 /* ===== f12a1 ===== */
-(function(){var baseRenderTree=window.renderTree;window.renderTree=function(){baseRenderTree();window.__applyTimeFilter();};if(window.__revealAhead===undefined)window.__revealAhead=false;if(window.__draggingNodeId===undefined)window.__draggingNodeId=null;window.__applyTimeFilter=function(){/* CARD 2, CORRECTED 2026-10-30. I first changed this to todayISO() - measuring
+/* ===== CARD 189 - dragged to the calendar = still in the tree =====
+   operator 2026-12-24: "its suppose to show in both places . always for anything I move from the priorty tree" */
+(function () {
+  /* is this row hidden until its day? `line` = the day being looked at */
+  window.__treeLater = function (n, line) {
+    if (!n || !n.date || !(String(n.date) > String(line))) return false;
+    return n.treeKeep !== n.date;                                  /* the same day = put there by dragging */
+  };
+  var held = null;   /* what is being dragged, and whether the tree was showing it */
+  function pick(e) {
+    if (e.type === 'pointerdown' && (e.isPrimary === false || e.button > 0)) return;   /* a second finger, another button */
+    held = null;
+    var el = e.target && e.target.closest ? e.target.closest('#treeRoot .tree-row, [data-node-id]') : null;
+    if (!el) return;
+    var row = el.classList.contains('tree-row'), id = row ? el.dataset.id : el.dataset.nodeId;
+    var f = id && window.findNode ? window.findNode(id) : null;
+    if (!f || !f.node) return;
+    held = { id: id, keep: row || !window.__treeLater(f.node, window.todayISO()) };   /* a hidden one stays hidden */
+  }
+  document.addEventListener('pointerdown', pick, true);
+  document.addEventListener('dragstart', pick, true);
+  /* called by every calendar drop, after the new day is written and before the save */
+  window.__treeKeep = function (n) {
+    if (n && n.date && held && held.id === n.id && held.keep) n.treeKeep = n.date;
+  };
+  /* once per planner: a task dropped into a focus session before this card. `at` = its last save; card 179's own pass sealed
+     tasks nobody had dragged, and left their `at` alone */
+  window.__treeKeepOld = function () {
+    var D = window.Store && window.Store.data;
+    if (!D || !D.fbInMig || D.treeKeepMig || !window.todayISO) return;
+    var t = window.todayISO(), since = Date.parse(D.fbInMig) || 0, hit = 0;
+    (function walk(a) {
+      for (var i = 0; i < (a || []).length; i++) {
+        var n = a[i], m = n && n.fbIn && typeof n.fbIn === 'object' ? n.fbIn[n.date] : null;
+        if (!n) continue;
+        if (m && m.s && n.date > t && !n.treeKeep && Number(n.at) > since) { n.treeKeep = n.date; hit++; }
+        walk(n.children);
+      }
+    })(D.tree);
+    D.treeKeepMig = new Date().toISOString();
+    if (hit && window.__rebaseHashes) { try { window.__rebaseHashes(); } catch (x) { } }
+  };
+})();
+
+(function(){var baseRenderTree=window.renderTree;window.renderTree=function(){baseRenderTree();window.__applyTimeFilter();};if(window.__revealAhead===undefined)window.__revealAhead=false;if(window.__draggingNodeId===undefined)window.__draggingNodeId=null;window.__applyTimeFilter=function(){try{window.__treeKeepOld();}catch(e){}/* card 189: once *//* CARD 2, CORRECTED 2026-10-30. I first changed this to todayISO() - measuring
    "future" from the real clock - and that was WRONG. Operator, with a picture of
    the tree date on Thu Nov 5: "for service the autoclave, it was a future dated
    item and it doesnt show on the subtask of equipment when I move the dates to
@@ -11876,7 +11926,7 @@ window.renderHabits = function () {
    Moving the tree date forward is READING THAT DAY, so anything due by then is
    present and must appear; only what is still beyond it is "future". The line is
    back to the tree date. Their earlier complaint was never about this rule - it
-   was the gear switch being dead, which is the other half of card 2. */var today=(window.selectedDate||todayISO());var realToday=todayISO();var selfFuture={},visible={},overdue={};var walk=function(node){var childVisible=false;if(node.children){node.children.forEach(function(child){walk(child);if(visible[child.id])childVisible=true;});}var date=node.date;var isFuture=!!(date&&date>today);var isOverdue=!!(date&&date<realToday&&!node.done&&!(function(n){
+   was the gear switch being dead, which is the other half of card 2. */var today=(window.selectedDate||todayISO());var realToday=todayISO();var selfFuture={},visible={},overdue={};var walk=function(node){var childVisible=false;if(node.children){node.children.forEach(function(child){walk(child);if(visible[child.id])childVisible=true;});}var date=node.date;var isFuture=window.__treeLater(node,today);/* card 189 */var isOverdue=!!(date&&date<realToday&&!node.done&&!(function(n){
 /* CARD 43: a routine whose "If missed: Show again" is UNTICKED is explicitly not
    meant to chase you - so it must not be red in the tree, nor counted as overdue.
    rollOver===false is that switch (kOn() reads r.rollOver!==false). With Show again
@@ -11972,7 +12022,7 @@ return !!(n&&n.repeat&&n.repeat.freq&&n.repeat.rollOver===false);})(node));selfF
 (function(){var dayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];window.weekStartOf=function(iso){var d=parseISO(iso);var dow=d.getDay();var startDow=Store.data.settings.weekStart;var diff=(dow-startDow+7)%7;d.setDate(d.getDate()-diff);return isoOf(d);};window.shiftWeek=function(n){var cur=parseISO(window.selectedDate);cur.setDate(cur.getDate()+n*7);window.selectedDate=isoOf(cur);renderAll();};window.renderWeek=function(){var grid=document.getElementById('weekGrid');while(grid.firstChild)grid.removeChild(grid.firstChild);var selected=window.selectedDate;var startISO=window.weekStartOf(selected);var startDate=parseISO(startISO);var dayISOs=[];for(var i=0;i<7;i++){var d=new Date(startDate);d.setDate(d.getDate()+i);dayISOs.push(isoOf(d));}var header=document.createElement('div');header.className='wheader';var prevBtn=document.createElement('button');prevBtn.className='wprev';prevBtn.type='button';prevBtn.textContent='←';prevBtn.addEventListener('click',function(){shiftWeek(-1);});var nextBtn=document.createElement('button');nextBtn.className='wnext';nextBtn.type='button';nextBtn.textContent='→';nextBtn.addEventListener('click',function(){shiftWeek(1);});var thisWeekBtn=document.createElement('button');thisWeekBtn.className='wthis';thisWeekBtn.type='button';thisWeekBtn.textContent='This week';thisWeekBtn.addEventListener('click',function(){window.selectedDate=todayISO();renderAll();});var rangeSpan=document.createElement('span');var endDate=new Date(startDate);endDate.setDate(endDate.getDate()+6);rangeSpan.textContent=fmtDate(startISO,'short')+' - '+fmtDate(isoOf(endDate),'short');header.appendChild(prevBtn);header.appendChild(rangeSpan);header.appendChild(nextBtn);header.appendChild(thisWeekBtn);grid.appendChild(header);var body=document.createElement('div');body.className='wbody';body.style.gridTemplateColumns='72px repeat(7, 1fr)';var row0=document.createElement('div');row0.className='wrow';var corner=document.createElement('div');corner.className='wcorner';row0.appendChild(corner);dayISOs.forEach(function(iso){var head=document.createElement('div');head.className='whead';head.dataset.iso=iso;var d=parseISO(iso);var dow=d.getDay();head.textContent=dayNames[dow]+' '+d.getDate();if(iso===todayISO())head.classList.add('wtoday');if(iso===selected)head.classList.add('wselected');head.addEventListener('click',function(){window.selectedDate=iso;setTab('day');});row0.appendChild(head);});body.appendChild(row0);var blocks=[{block:'morning',label:'Morning'},{block:'afternoon',label:'Afternoon'},{block:'evening',label:'Evening'},{block:null,label:'Anytime'}];blocks.forEach(function(b){var row=document.createElement('div');row.className='wrow';var labelDiv=document.createElement('div');labelDiv.className='wlabel';labelDiv.textContent=b.label;row.appendChild(labelDiv);dayISOs.forEach(function(iso){var cell=document.createElement('div');cell.className='wcell';cell.dataset.iso=iso;cell.dataset.block=b.block!==null?b.block:'';var entries=scheduledOn(iso).filter(function(e){return e.block===b.block;});entries.forEach(function(item){var chip=document.createElement('div');chip.className='wchip';chip.textContent=item.title;chip.title=item.title;if(item.priority==='high')chip.classList.add('high');if(item.done)chip.classList.add('done');chip.addEventListener('click',function(e){e.stopPropagation();setInstanceDone(item,!item.done);renderAll();});cell.appendChild(chip);});row.appendChild(cell);});body.appendChild(row);});grid.appendChild(body);};})();
 
 /* ===== g14b ===== */
-(function(){var g=document.getElementById('weekGrid');if(!g)return;g.addEventListener('dragstart',function(e){var t=e.target;if(t&&t.classList&&t.classList.contains('wchip')){var n=t.dataset&&t.dataset.nodeId;if(n){e.dataTransfer.setData('application/x-planner-node',n);}}});g.addEventListener('dragover',function(e){var c=e.target&&e.target.closest&&e.target.closest('.wcell');if(c){e.preventDefault();c.classList.add('wdrop');}});g.addEventListener('dragleave',function(e){var c=e.target&&e.target.closest&&e.target.closest('.wcell');if(c){c.classList.remove('wdrop');}});g.addEventListener('drop',function(e){e.preventDefault();var c=e.target&&e.target.closest&&e.target.closest('.wcell');if(c){c.classList.remove('wdrop');var id=e.dataTransfer&&e.dataTransfer.getData&&e.dataTransfer.getData('application/x-planner-node');if(id){var __f=window.findNode(id);var node=__f&&__f.node;if(node){var iso=c.dataset&&c.dataset.iso;var block=c.dataset&&c.dataset.block;/* CARD 43/45: the WEEK GRID drop - a fifth path that wrote the series anchor.    On a repeat that re-anchors the whole series instead of moving one occurrence. */if(!(iso&&node.repeat&&node.repeat.freq&&window.__moveOccurrence&&window.__moveOccurrence(node,iso,node.time))){node.date=iso||null;}node.block=(block!==undefined&&block!=='')?block:null;if(typeof Store!=='undefined'&&Store.save){Store.save();}if(typeof renderAll==='function'){renderAll();}}}}});})();
+(function(){var g=document.getElementById('weekGrid');if(!g)return;g.addEventListener('dragstart',function(e){var t=e.target;if(t&&t.classList&&t.classList.contains('wchip')){var n=t.dataset&&t.dataset.nodeId;if(n){e.dataTransfer.setData('application/x-planner-node',n);}}});g.addEventListener('dragover',function(e){var c=e.target&&e.target.closest&&e.target.closest('.wcell');if(c){e.preventDefault();c.classList.add('wdrop');}});g.addEventListener('dragleave',function(e){var c=e.target&&e.target.closest&&e.target.closest('.wcell');if(c){c.classList.remove('wdrop');}});g.addEventListener('drop',function(e){e.preventDefault();var c=e.target&&e.target.closest&&e.target.closest('.wcell');if(c){c.classList.remove('wdrop');var id=e.dataTransfer&&e.dataTransfer.getData&&e.dataTransfer.getData('application/x-planner-node');if(id){var __f=window.findNode(id);var node=__f&&__f.node;if(node){var iso=c.dataset&&c.dataset.iso;var block=c.dataset&&c.dataset.block;/* CARD 43/45: the WEEK GRID drop - a fifth path that wrote the series anchor.    On a repeat that re-anchors the whole series instead of moving one occurrence. */if(!(iso&&node.repeat&&node.repeat.freq&&window.__moveOccurrence&&window.__moveOccurrence(node,iso,node.time))){node.date=iso||null;}window.__treeKeep(node);/* card 189 */node.block=(block!==undefined&&block!=='')?block:null;if(typeof Store!=='undefined'&&Store.save){Store.save();}if(typeof renderAll==='function'){renderAll();}}}}});})();
 
 /* ===== g15a ===== */
 (function(){var monthGrid=document.getElementById('monthGrid');var yearGrid=document.getElementById('yearGrid');var lblMonth=document.getElementById('lblMonth');var tabsBar=document.getElementById('tabsBar');window.renderYearGrid=function(){var currentYear=window.viewMonth.getFullYear();var currentMonth=window.viewMonth.getMonth();var today=new Date();var thisYear=today.getFullYear();var thisMonth=today.getMonth();var head=document.createElement('div');head.className='yhead';var prevBtn=document.createElement('button');prevBtn.textContent='◀';prevBtn.addEventListener('click',function(){window.viewMonth=new Date(window.viewMonth.getFullYear()-1,window.viewMonth.getMonth(),1);window.renderYearGrid();});var yearSpan=document.createElement('span');yearSpan.textContent=currentYear;var nextBtn=document.createElement('button');nextBtn.textContent='▶';nextBtn.addEventListener('click',function(){window.viewMonth=new Date(window.viewMonth.getFullYear()+1,window.viewMonth.getMonth(),1);window.renderYearGrid();});head.appendChild(prevBtn);head.appendChild(yearSpan);head.appendChild(nextBtn);var body=document.createElement('div');body.className='ybody';var months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];months.forEach(function(label,idx){var cell=document.createElement('button');cell.className='ycell';cell.textContent=label;if(idx===currentMonth){cell.classList.add('ycurrent');}if(currentYear===thisYear&&idx===thisMonth){cell.classList.add('ytoday');}cell.addEventListener('click',(function(index){return function(){window.viewMonth=new Date(currentYear,index,1);window.toggleYearGrid(false);updateMonthLabel();renderMonth();};})(idx));body.appendChild(cell);});yearGrid.innerHTML='';yearGrid.appendChild(head);yearGrid.appendChild(body);};window.toggleYearGrid=function(force){var currentlyShown=!yearGrid.hidden;var desiredShown;if(force===true){desiredShown=true;}else if(force===false){desiredShown=false;}else{desiredShown=!currentlyShown;}if(desiredShown){window.renderYearGrid();yearGrid.hidden=false;monthGrid.hidden=true;}else{yearGrid.hidden=true;monthGrid.hidden=false;}};var btnYearJump=document.createElement('button');btnYearJump.id='btnYearJump';lblMonth.insertAdjacentElement('afterend',btnYearJump);btnYearJump.addEventListener('click',function(){window.toggleYearGrid();});window.syncYearJump=function(){btnYearJump.textContent=window.viewMonth.getFullYear()+'▾';};window.syncYearJump();var monthTab=tabsBar.querySelector('.tab[data-tab="month"]');if(monthTab){monthTab.addEventListener('dblclick',function(){window.toggleYearGrid(true);});}})();
@@ -12376,6 +12426,7 @@ if(!found||!found.node)return;
    late week would silently change the routine's day forever. */
 var fromIso179=(found.node.repeat?null:found.node.date)||null;   /* card 179 */
 if (window.__moveOccurrence && window.__moveOccurrence(found.node, c.dataset.iso, time)) {
+  window.__treeKeep(found.node);   /* card 189 */
   if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, c.dataset.iso);
   Store.save();
   renderAll();
@@ -12383,6 +12434,7 @@ if (window.__moveOccurrence && window.__moveOccurrence(found.node, c.dataset.iso
 }
 found.node.date=c.dataset.iso;
 found.node.time=time;
+window.__treeKeep(found.node);   /* card 189 */
 if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, c.dataset.iso);   /* card 179: dropped in = inside */
 Store.save();
 renderAll();
@@ -12791,6 +12843,7 @@ renderAll();
       found.node.time = newTime;
     }
     if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, col.dataset.iso);   /* card 179: dropped in = inside */
+    window.__treeKeep(found.node);   /* card 189 */
     window.Store.save();
     window.renderAll();
   }
@@ -12890,6 +12943,7 @@ renderAll();
         found.node.time = t51;
       }
     }
+    window.__treeKeep(found.node);   /* card 189 */
     window.Store.save();
     window.__suppressClick = true;
     setTimeout(function () { window.__suppressClick = false; }, 400);
@@ -12942,6 +12996,7 @@ renderAll();
       found.node.date = hit.dataset.iso;
       found.node.time = null;
     }
+    window.__treeKeep(found.node);   /* card 189 */
     
     // Persist changes and re-render
     Store.save();
@@ -13680,6 +13735,7 @@ renderAll();
           window.__moveOccurrence(node, isoDate, node.time))) {
       node.date = isoDate;
     }
+    window.__treeKeep(node);   /* card 189 */
 
     window.Store.save();
     window.__suppressClick = true;
@@ -15231,7 +15287,7 @@ function surfaceArrivals() {
         var k = kids[i];
         if (!k) continue;
         if (typeof window.__isHRNode === 'function' && window.__isHRNode(k)) continue;
-        if (k.date && String(k.date) > t) out.push(k);
+        if (window.__treeLater(k, t)) out.push(k);   /* card 189 */
       }
       return out;
     }
@@ -15352,8 +15408,8 @@ function surfaceArrivals() {
           if (!wantHR) continue;
         }
         /* hidden unless they ask - the chip beside the SUBTASKS heading */
-        if (depth === 0 && !showFuture && kids[j] && kids[j].date
-            && window.todayISO && String(kids[j].date) > window.todayISO()) continue;
+        if (depth === 0 && !showFuture && kids[j]
+            && window.todayISO && window.__treeLater(kids[j], window.todayISO())) continue;   /* card 189 */
         /* ============================================================ CARD 118
            operator 2026-11-28: "snooze items should be able to be visible with
            show future tasks."
@@ -16237,6 +16293,7 @@ function surfaceArrivals() {
           var clone = JSON.parse(JSON.stringify(node));
           (function assignIds(n) {
             n.id = window.uid();
+            delete n.treeKeep;      /* card 189 */
             delete n.fbIn;          /* card 179: a copy was not dragged anywhere - it is not inside a session */
             if (n.children && Array.isArray(n.children)) {
               n.children.forEach(assignIds);
@@ -21285,7 +21342,7 @@ function firstConnect(remote, rAt, lAt) {
       JSON.stringify(node.reminder||null),JSON.stringify(node.style||null),
       JSON.stringify(node.fbIn||null),   /* card 179: which focus session it was dragged into */
       JSON.stringify(node.fbDur||null)   /* card 180: its length that day, shortened by its session */
-      ].join('|');
+      ].join('|') + (node.treeKeep ? '|k' + node.treeKeep : '');   /* card 189 */
     var h = 5381, i;
     for (i = 0; i < s.length; i++) { h = ((h << 5) + h + s.charCodeAt(i)) | 0; }
     return String(h);
@@ -21331,6 +21388,7 @@ function firstConnect(remote, rAt, lAt) {
     for (id in c.map) {
       if (!c.map.hasOwnProperty(id)) continue;
       e = c.map[id];
+      if (e.node.treeKeep && e.node.treeKeep !== e.node.date) delete e.node.treeKeep;   /* card 189: its date was changed since */
       h = hashOf(e.node);
       /* 2026-09-15 - A MOVE IS A CHANGE TOO, BUT NOT AN EDIT.
          Indenting, outdenting or dragging a task never reached the other device: the content hash
@@ -38391,7 +38449,7 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
     var set = {};
     var matched = [];
     window.walkTree(function(node){
-      if (node && node.children && node.children.length && node.date && node.date > viewDay()){
+      if (node && node.children && node.children.length && window.__treeLater(node, viewDay())){   /* card 189 */
         matched.push(node);
       }
     });
@@ -38434,7 +38492,7 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
   window.__futCount = function(){
     var n = 0;
     window.walkTree(function(node){
-      if (node && node.children && node.children.length && node.date && node.date > viewDay()){
+      if (node && node.children && node.children.length && window.__treeLater(node, viewDay())){   /* card 189 */
         n++;
       }
     });
@@ -42068,7 +42126,9 @@ body[data-fb="on"] .fb-band { display: block; }
         }
         continue;
       }
+      var shown189 = window.__treeLater && !window.__treeLater(n, window.todayISO());   /* card 189 */
       n.date = toIso;
+      if (shown189) n.treeKeep = toIso;
       if (n.endDate) { try { n.endDate = addDaysIso(n.endDate, shift); } catch (e) {} }
       if (t) n.time = t;
     }
@@ -51442,7 +51502,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   }
   function isFuture(n) {
     var t = window.todayISO && window.todayISO();
-    return !!(n && n.date && t && String(n.date) > t);
+    return !!(t && window.__treeLater(n, t));   /* card 189 */
   }
 
   /* --- paint the list from the switches, and decorate each row --- */
