@@ -7989,7 +7989,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-24 16:17 TEST</span>
+    <span id="buildStamp">build 2026-12-24 19:36 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -12435,7 +12435,7 @@ if(!e.dataTransfer)return;
 var id=e.dataTransfer.getData('application/x-planner-node');
 if(!id)return;
 var rect=c.getBoundingClientRect();
-var time=tgFromY(e.clientY-rect.top);
+var time=tgFromY(window.__fbTimeY?window.__fbTimeY(c,e.clientY-rect.top):e.clientY-rect.top);/* card 188 */
 var found=window.findNode(id);
 if(!found||!found.node)return;
 /* 2026-10-04, operator: "I have a weekly routine set up on every Sunday. It should
@@ -12758,10 +12758,18 @@ renderAll();
       try { drag.el.setPointerCapture(drag.pid); } catch (err) {}
     }
     var top = y - col.getBoundingClientRect().top - drag.grabOffset;
-    var m = Math.round((top / window.TG.HOUR_PX * 60 + window.TG.startHour * 60) / STEP) * STEP;
+    /* card 188: over a session the tasks are not always on their hour lines (they sit clear of its title). The time under the
+       task goes by the picture; picked up, it starts from its own time and comes to the picture's within a few steps. */
+    var at = window.__fbAt ? window.__fbAt(col, top) : null, ty = window.__fbTimeY ? window.__fbTimeY(col, top) : top, off = 0;
+    if (drag.off && at && at.id === drag.sess && col.dataset.iso === drag.iso0) off = drag.off * Math.max(0, 1 - Math.abs(top - drag.y0) / (2 * Math.abs(drag.off)));
+    ty += off;
+    if (at) ty = Math.max(at.lo, Math.min(at.hi, ty));
+    if (at && at.id === drag.sess && col.dataset.iso === drag.iso0) ty = top >= drag.y0 ? Math.max(ty, drag.t0) : Math.min(ty, drag.t0);   /* down is never earlier, up never later */
+    var m = Math.round((ty / window.TG.HOUR_PX * 60 + window.TG.startHour * 60) / STEP) * STEP;
     m = Math.max(0, Math.min(24 * 60 - 15, m));
     drag.min = m; drag.to = col;
-    drag.el.style.top = minToPx(m - window.TG.startHour * 60) + 'px';
+    if (drag.el.style.transform) drag.el.style.transform = '';   /* card 188: a moved session's shift - it is in the hand now */
+    drag.el.style.top = (at && (at.full || off) ? top : minToPx(m - window.TG.startHour * 60)) + 'px';
     tag(true);
   }
   function stop() {
@@ -12802,6 +12810,19 @@ renderAll();
       var dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
       if (dx * dx + dy * dy <= drag.slop * drag.slop) return;
       drag.moved = true;
+      if (!drag.el.isConnected) {                      /* card 188: redrawn between the press and the first move - the chip there now */
+        var now1 = [].filter.call(document.querySelectorAll('.tgevent'), function (q) { return q.dataset.nodeId === drag.id && q.getBoundingClientRect().height > 0; })[0];
+        if (now1) { drag.el = now1; drag.col = now1.closest('.tgcol'); }
+      }
+      if (drag.col && drag.col.isConnected && drag.el.isConnected && window.__fbTimeY) {   /* where it is drawn, and how far that is from its own time */
+        var tr = /translateY\((-?[\d.]+)px\)/.exec(drag.el.style.transform || '');
+        drag.iso0 = drag.col.dataset.iso;
+        drag.y0 = drag.el.getBoundingClientRect().top - drag.col.getBoundingClientRect().top;
+        drag.t0 = (parseFloat(drag.el.style.top) || 0) + (tr ? parseFloat(tr[1]) : 0);
+        drag.off = drag.t0 - window.__fbTimeY(drag.col, drag.y0);
+        if (Math.abs(drag.off) < 1) drag.off = 0;
+        var at0 = window.__fbAt(drag.col, drag.y0); drag.sess = at0 ? at0.id : null;   /* only over the session it came from */
+      }
       drag.el.classList.add('tgdragging');
       document.body.classList.add('tg-moving');
       try { drag.el.setPointerCapture(e.pointerId); } catch (err) {}
@@ -12934,7 +12955,7 @@ renderAll();
       if (!col) return;
       /* CARD 45, the grid half of the same defect. */
       var rect = col.getBoundingClientRect();
-      var t51 = window.tgFromY(e.clientY - rect.top);
+      var t51 = window.tgFromY(window.__fbTimeY ? window.__fbTimeY(col, e.clientY - rect.top) : e.clientY - rect.top);   /* card 188 */
       if (!(window.__moveOccurrence &&
             window.__moveOccurrence(found.node, col.dataset.iso, t51))) {
         found.node.date = col.dataset.iso;
@@ -18844,7 +18865,16 @@ function surfaceArrivals() {
     mins = Math.round(mins / snap) * snap;
     if (mins < MIN_MIN) mins = MIN_MIN;
     resize.preview = mins;
-    resize.el.style.height = (mins * perMin) + 'px';
+    var hp = mins * perMin;
+    if (resize.el.classList.contains('fb-lay')) {      /* card 188: drawn smaller than its minutes - follow the pointer, stop at the session's bar */
+      var rb = resize.el.closest('.tgcol').querySelector('.fb-band[data-fb="' + resize.el.getAttribute('data-fb-in') + '"] .fb-end');
+      hp = resize.startH + dy;
+      if (rb && rb.offsetHeight) hp = Math.min(hp, rb.getBoundingClientRect().top - 1 - resize.el.getBoundingClientRect().top);
+      hp = Math.max(8, hp);
+      var bd = rb && rb.parentNode, room = bd ? parseFloat(bd.style.top) + parseFloat(bd.style.height) - parseFloat(resize.el.style.top) : 0;
+      if (bd) { mins = Math.min(mins, Math.max(resize.startMin, Math.floor(room / perMin / snap) * snap)); resize.preview = mins; }   /* no longer than what is left of it */
+    }
+    resize.el.style.height = hp + 'px';
     resize.el.classList.add('tgresizing');
   });
 
@@ -41852,7 +41882,7 @@ body[data-fb="on"] .fb-band { display: block; }
       var it = items[i];
       a.push({ id: it.n.id, s0: it.start, m: map(it.start), L: fbBaseLen(it.n), c: fbLenOn(it.n, it.iso) });
     }
-    a.sort(function (x, y) { return (x.m - y.m) || (x.s0 - y.s0); });
+    a.sort(function (x, y) { return (x.s0 - y.s0) || (x.m - y.m); });   /* card 188: in the order they had - a pull could swap the last two */
     var lo = n0, hi = n1;
     for (i = 0; i < a.length; i++) {                 /* the edge that was not pulled asks nothing new of them */
       if (!pull.top) lo = Math.min(lo, a[i].m);
@@ -41869,14 +41899,20 @@ body[data-fb="on"] .fb-band { display: block; }
       lim = a[i].ser ? a[i].p : hi;                 /* the one before it ends where this one starts */
     }
     var fits = true;
-    for (i = 0; i < a.length; i++) if (a[i].p < lo) { fits = false; break; }
+    for (i = 0; i < a.length; i++) if (a[i].p < lo || a[i].p >= Math.max(n1, lo + 5)) { fits = false; break; }   /* card 188: nor start after it */
     if (fits) { for (i = 0; i < a.length; i++) out[a[i].id] = { s: a[i].p, d: a[i].L }; return out; }
     /* "Shorten them all": an equal share each, end to end */
-    var span = Math.max(5 * a.length, hi - lo), sh = Math.max(5, Math.floor(span / a.length / 5) * 5);
-    for (i = 0; i < a.length; i++) {
-      var p = lo + i * sh, d = (i === a.length - 1) ? Math.max(5, hi - p) : sh;
-      out[a[i].id] = { s: Math.min(24 * 60 - 5, p), d: Math.min(d, a[i].L) };
+    /* card 188: the last one used to get everything left over (six in 2 h 15: 20 20 20 15 20 35). In 5-minute parts, one
+       at a time to the shortest that may still grow, so no two differ by more than 5 minutes unless one is short itself. */
+    var hiS = Math.min(hi, Math.max(n1, lo + 5 * a.length));   /* a top pull: `hi` also holds the last one's own full length, past the end */
+    var parts = Math.max(a.length, Math.floor((hiS - lo) / 5)), len = a.map(function () { return 1; }), used = a.length, more = true, pp = lo;
+    while (used < parts && more) {
+      more = false;
+      var low = -1;
+      for (i = 0; i < a.length; i++) if (len[i] * 5 < a[i].L && (low < 0 || len[i] < len[low])) low = i;
+      if (low >= 0) { len[low]++; used++; more = true; }
     }
+    for (i = 0; i < a.length; i++) { out[a[i].id] = { s: Math.min(24 * 60 - 5, pp), d: Math.min(len[i] * 5, a[i].L) }; pp += len[i] * 5; }
     return out;
   }
   /* the calendar draws the day's length - only while the task is inside a session that day */
@@ -43140,6 +43176,18 @@ body[data-fb="on"] .fb-band { display: block; }
     }
     for (id in p.starts) if (Object.prototype.hasOwnProperty.call(p.starts, id) && !seen[id]) delete p.starts[id];
   }
+  function pendFit(p) {                              /* card 180: where a pull fits its tasks, and how long */
+    try {
+      var its = [], D0 = window.Store && window.Store.data, j1, id;
+      for (id in p.starts) {
+        if (!Object.prototype.hasOwnProperty.call(p.starts, id)) continue;
+        var fn = window.findNode ? window.findNode(id) : null, nd = fn && fn.node, isEv = false;
+        if (!nd && D0 && D0.events) for (j1 = 0; j1 < D0.events.length; j1++) if (D0.events[j1] && D0.events[j1].id === id) { nd = D0.events[j1]; isEv = true; break; }
+        if (nd) its.push({ n: nd, iso: p.iso, start: p.starts[id], ev: isEv });
+      }
+      return fbFit(its, p.was, p.now, pendMap(p), p.shift);
+    } catch (x) { return null; }
+  }
   /* the copy's tasks, drawn where it takes them - every redraw draws them at their saved times */
   function pendChips(p, on) {
     if (!p) return;
@@ -43157,19 +43205,7 @@ body[data-fb="on"] .fb-band { display: block; }
       p.known = kn;
     }
     var cols = document.querySelectorAll('.tgcol'), i, id, k;
-    var pf = null;                                    /* card 180: a pull fits them - where, and how long */
-    if (on) {
-      try {
-        var its = [], D0 = window.Store && window.Store.data, j1;
-        for (id in p.starts) {
-          if (!Object.prototype.hasOwnProperty.call(p.starts, id)) continue;
-          var fn = window.findNode ? window.findNode(id) : null, nd = fn && fn.node, isEv = false;
-          if (!nd && D0 && D0.events) for (j1 = 0; j1 < D0.events.length; j1++) if (D0.events[j1] && D0.events[j1].id === id) { nd = D0.events[j1]; isEv = true; break; }
-          if (nd) its.push({ n: nd, iso: p.iso, start: p.starts[id], ev: isEv });
-        }
-        pf = fbFit(its, p.was, p.now, mp, p.shift);
-      } catch (x) { pf = null; }
-    }
+    var pf = on ? pendFit(p) : null;                  /* card 180: a pull fits them - where, and how long */
     for (i = 0; i < cols.length; i++) {
       if ((cols[i].getAttribute('data-iso') || (cols[i].dataset && cols[i].dataset.iso)) !== p.iso) continue;
       for (id in gone) {
@@ -43189,7 +43225,7 @@ body[data-fb="on"] .fb-band { display: block; }
         }
       }
     }
-    try { fbFonts(); } catch (x) { }
+    try { fbLayout(); fbLanes(); } catch (x) { }   /* card 188 */
   }
   /* v5: the copy's own question, and only that one - closeScope() removed EVERY question on the page, so a time change
      made in a session's panel meanwhile was thrown away (the panel showed it, nothing was saved) */
@@ -44246,7 +44282,7 @@ body[data-fb="on"] .fb-band { display: block; }
         gUnwatch();
         if (!mine) return;
         if (pq && mine === pq) askAfterDrag(bl, pq.was, base, dayIso, shift0);   /* back to its open question, as it was */
-        else { if (fbPend === mine) fbPend = null; paint(); }
+        else { if (fbPend === mine) fbPend = null; pendChips(mine, false); paint(); }   /* card 188: its tasks too (a swipe) */
       }
       document.addEventListener('pointermove', move);
       document.addEventListener('pointerup', up);
@@ -44276,7 +44312,10 @@ body[data-fb="on"] .fb-band { display: block; }
           evs[i].removeAttribute('data-l0'); evs[i].removeAttribute('data-w0'); }
         evs[i].removeAttribute('data-fb-in');
       }
+      if (!evs[i].classList.contains('tgdragging')) evs[i].classList.remove('fb-lay', 'fb-fs', 'fb-wrap', 'fb-tall', 'fb-cols', 'fb-bare');   /* card 188 */
     }
+    var cs188 = document.querySelectorAll('.tgcol');   /* card 188: no picture to go by until it is laid out again */
+    for (i = 0; i < cs188.length; i++) cs188[i].__fbMap = null;
     if (!isOn()) return;
     var list = store() || [];
     for (i = 0; i < evs.length; i++) {
@@ -44302,30 +44341,176 @@ body[data-fb="on"] .fb-band { display: block; }
       el.setAttribute('data-fb-in', own.id);
       el.style.setProperty('--fb-w', el.style.width || '100%');   /* card 171: its slot, for the 6 px right gap */
     }
+    try { fbLayout(); } catch (e) { }   /* card 188: between the title and the bottom bar, one text size */
     try { fbLanes(); } catch (e) { }
-    try { fbFonts(); } catch (e) { }
   }
-  /* card 180, operator: "the font needs to be smaller whenever it gets condensed ... the lowest would be 8 size" - inside a
-     session only. 14 px from 30 px tall (the 30-minute chip, as today), one px less for every 2 px shorter, never under 8. */
-  function fbFonts() {
-    var evs = document.querySelectorAll('.tgevent'), i;
-    for (i = 0; i < evs.length; i++) {
-      var el = evs[i];
-      if (el.classList.contains('fb-inside') && !el.hasAttribute('data-h0')) {
-        try {
-          var cl = el.closest('.tgcol'), di = cl && (cl.getAttribute('data-iso') || cl.dataset.iso);
-          var fn = window.findNode ? window.findNode(el.getAttribute('data-node-id')) : null, dd = (fn && fn.node && di) ? fbDurOf(fn.node, di) : null;
-          var HP = (window.TG && window.TG.HOUR_PX) || 60;
-          if (dd != null && dd / 60 * HP < 18) el.style.height = Math.max(10, Math.round(dd / 60 * HP)) + 'px';
-        } catch (x) { }
-      }
-      var h = parseFloat(el.style.height) || el.offsetHeight;
-      var fs = (el.classList.contains('fb-inside') && h > 0 && h < 30) ? Math.max(8, Math.min(13, Math.round(14 - (30 - h) / 2))) : 0;
-      if (fs) { el.classList.add('fb-fs'); el.style.setProperty('--fb-fs', fs + 'px'); }
-      else if (el.classList.contains('fb-fs')) { el.classList.remove('fb-fs'); el.style.removeProperty('--fb-fs'); }
+  /* ===================================================================== CARD 188
+     2026-12-24, operator, with a screenshot of six tasks in a 2 h 15 session: "it lost its header and bottom part, the items
+     inside must be within these borders and also,, one items font is bigger than the others they are suppose to be equal in
+     getting smaller together". Tasks were drawn from the session's first minute to its last, over its title and its bottom
+     bar, and each picked its text size from its own height. This is the ONE owner of where a session's own tasks are drawn:
+     it runs after every marking, reads times (never pixels), and writes three variables on the chip - its offset from the
+     time's own place, its height, the text size. The saved times are not touched. */
+  var LAY_MIN = 10;                                  /* the shortest line that still reads: 8 px text and a gap */
+  function layFill(nat, avail) {                     /* the tall ones get smaller first, until all are equal */
+    var a = nat.slice().sort(function (x, y) { return x - y; }), left = avail, k = a.length, i;
+    for (i = 0; i < a.length; i++) { if (a[i] * k <= left) { left -= a[i]; k--; } else break; }
+    var lim = k ? left / k : Infinity;
+    return nat.map(function (x) { return Math.min(x, lim); });
+  }
+  function layLanes(items) {                         /* {t, b} -> .lane, the number of lanes */
+    items.sort(function (a, b) { return a.t - b.t; });
+    var ends = [], k, i;
+    for (i = 0; i < items.length; i++) {
+      for (k = 0; k < ends.length; k++) if (ends[k] <= items[i].t + 0.5) break;
+      if (k === ends.length) ends.push(0);
+      ends[k] = items[i].b; items[i].lane = k;
+    }
+    return ends.length;
+  }
+  function layOthers(col, band) {                    /* what is drawn beside this session: not its own, in its hours */
+    var out = [], chips = col.querySelectorAll('.tgevent'), q, bt = parseFloat(band.style.top) || band.offsetTop, bb = bt + band.offsetHeight;
+    for (q = 0; q < chips.length; q++) {
+      var ch = chips[q], ct = ch.offsetTop, cb = ct + ch.offsetHeight;
+      if (ch.classList.contains('fb-inside') || ch.classList.contains('tgdragging') || cb <= bt + 1 || ct >= bb - 1 || ch.offsetHeight < 2) continue;
+      out.push({ el: ch, t: ct, b: cb });
+    }
+    return out;
+  }
+  function fbLayout() {
+    var cols = document.querySelectorAll('.tgcol'), P = ((window.TG && window.TG.HOUR_PX) || 60) / 60, c;
+    for (c = 0; c < cols.length; c++) {
+      var col = cols[c], iso = col.getAttribute('data-iso') || (col.dataset && col.dataset.iso), bands = col.querySelectorAll('.fb-band'), b;
+      col.__fbMap = [];
+      if (!iso || !bands.length) continue;
+      var chips = col.querySelectorAll('.tgevent.fb-inside'), pend = (fbPend && fbPend.iso === iso) ? fbPend : null;
+      var fit = pend ? pendFit(pend) : null;
+      for (b = 0; b < bands.length; b++) layBand(col, iso, bands[b], chips, pend, fit, P);
     }
   }
-  window.__fbFonts = fbFonts;
+  function layBand(col, iso, band, chips, pend, fit, P) {
+    var bid = band.getAttribute('data-fb'), bl = byIdFb(bid), its = [], q, i, j;
+    band.classList.remove('fb-sm', 'fb-xs'); band.__lay = null;
+    if (!bl) return;
+    var hh = shownHours(bl, iso), from = toMin(hh.from), to = endMin(hh.to), top0 = parseFloat(band.style.top), H = parseFloat(band.style.height);
+    for (q = 0; q < chips.length; q++) {
+      var el = chips[q];
+      if (el.getAttribute('data-fb-in') !== bid) continue;
+      var id = el.getAttribute('data-node-id'), f = window.findNode ? window.findNode(id) : null, st = f && f.node ? carryStart(f.node, iso) : null;
+      if (st === null) continue;
+      var s1 = st, d1 = fbLenOn(f.node, iso);
+      if (pend && pendHolds(pend, id, st)) { if (fit && fit[id]) { s1 = fit[id].s; d1 = fit[id].d; } else s1 = pendMap(pend)(st); }
+      d1 = Math.max(5, Math.min(d1, Math.max(to - s1, 18)));   /* longer than what is left of the session: its part of it */
+      its.push({ el: el, id: id, s: s1, d: d1, L: Math.max(d1, Math.min(fbBaseLen(f.node), to - from)), base: parseFloat(el.style.top) + (s1 - st) * P,
+                 name: f.node.title || '' });
+    }
+    if (!its.length) { col.__fbMap.push({ id: bid, top: top0, H: H, from: from, to: to, P: P, pts: null }); return; }
+    its.sort(function (x, y) { return (x.s - y.s) || (x.d - y.d) || (x.id < y.id ? -1 : 1); });
+    /* rows: tasks that overlap share one, side by side; a row can hold several lines (three short ones beside a long one) */
+    var rows = [], cur = null, lines = 0;
+    for (i = 0; i < its.length; i++) {
+      if (cur && its[i].s < cur.e) { cur.m.push(its[i]); cur.e = Math.max(cur.e, its[i].s + its[i].d); }
+      else { cur = { s: its[i].s, e: its[i].s + its[i].d, m: [its[i]] }; rows.push(cur); }
+    }
+    for (i = 0; i < rows.length; i++) {
+      var byEnd = rows[i].m.slice().sort(function (x, y) { return (x.s + x.d) - (y.s + y.d); }), at = -1;
+      rows[i].n = 0;
+      for (j = 0; j < byEnd.length; j++) if (byEnd[j].s >= at) { rows[i].n++; at = byEnd[j].s + byEnd[j].d; }
+      lines += rows[i].n;
+    }
+    /* room for the title and the bottom bar; thinner ones when the text would get small; beside the task when tiny */
+    var T = 21, F = 13, ncol = 1, xs = false, n = its.length;
+    if (H - T - F < 15 * lines) { T = 13; F = 5; band.classList.add('fb-sm'); }
+    if (H - T - F < LAY_MIN) { T = 1; F = 1; xs = true; band.classList.remove('fb-sm'); band.classList.add('fb-xs'); }
+    var avail = H - T - F, W = (col.clientWidth || 152) / (layLanes(layOthers(col, band)) + 1) * (xs ? .66 : 1);
+    if (LAY_MIN * lines > avail && n > 1) {          /* still too many: side by side - as many as read best in this width */
+      var best = -1, k;
+      for (k = 1; k <= n; k++) {
+        var rh = Math.min(1, avail / Math.ceil(n / k) / LAY_MIN), rw = Math.min(1, Math.max(.5, (W - 6) / k - 8) / 24), sc = Math.pow(rh, 4) * rw * ((W - 6) / k < 13 && k > 1 ? 0 : 1);
+        if (sc > best + .001) { best = sc; ncol = k; }
+      }
+      rows = [];
+      for (i = 0; i < n; i += ncol) { var g = its.slice(i, i + ncol); rows.push({ s: g[0].s, e: Math.max.apply(null, g.map(function (o) { return o.s + o.d; })), m: g, g: true, n: 1 }); }
+    }
+    var y = [], h = [], sum = 0, nr = rows.length, stack = !!rows[0].g;
+    for (i = 0; i < nr; i++) { h[i] = Math.max(14, (rows[i].e - rows[i].s) * P); sum += h[i]; }
+    if (sum > avail) stack = true;
+    if (stack) {                                     /* one under the other, equal as they get smaller */
+      var nat = [], li = 0, fl, acc = T;
+      for (i = 0; i < nr; i++) {
+        var want = rows[i].g ? Infinity : Math.max.apply(null, rows[i].m.map(function (o) { return (o.s - rows[i].s + Math.max(o.d, o.L)) * P; })) / rows[i].n;
+        for (j = 0; j < rows[i].n; j++) nat.push(Math.max(18, want));   /* 18: the calendar's own smallest */
+      }
+      fl = layFill(nat, avail);
+      for (i = 0; i < nr; i++) { h[i] = 0; for (j = 0; j < rows[i].n; j++) h[i] += fl[li++]; y[i] = acc; acc += h[i]; }
+    } else {                                         /* where they are; clear of the title, then clear of the bar */
+      var lo = T, hi = H - F;
+      for (i = 0; i < nr; i++) { y[i] = Math.max((rows[i].s - from) * P, lo); lo = y[i] + h[i]; }
+      for (i = nr - 1; i >= 0; i--) { y[i] = Math.min(y[i], hi - h[i]); hi = y[i]; }
+    }
+    /* write it, and find the smallest */
+    var small = Infinity, pts = [], wide = false;
+    for (i = 0; i < nr; i++) {
+      var r = rows[i], k0 = h[i] / Math.max(1, (r.e - r.s) * P), touch = i < nr - 1 && y[i] + h[i] > y[i + 1] - 1, y0 = Math.round(y[i]), y1 = Math.round(y[i] + h[i]) - (touch ? 1 : 0), nl = 1;
+      for (j = 0; j < r.m.length; j++) {
+        var z = r.m[j]; z.t = y0; z.b = y1;
+        if (r.g || r.m.length < 2) continue;
+        z.t = Math.round(y[i] + (z.s - r.s) * P * k0);
+        var zh = Math.max(9, Math.min(y1, Math.round(y[i] + (z.s + z.d - r.s) * P * k0) - (z.s + z.d < r.e ? 1 : 0)) - z.t);
+        z.t = Math.max(y0, Math.min(z.t, y1 - zh)); z.b = z.t + zh;
+      }
+      if (!r.g) nl = layLanes(r.m);                  /* by where they are drawn: a very short one is taller than its minutes */
+      for (j = 0; j < r.m.length; j++) {
+        var o = r.m[j], oy = o.t, oh = o.b - o.t;
+        o.h = oh; small = Math.min(small, oh);
+        o.col = r.g ? [j, ncol] : [o.lane, nl];
+        if (o.col[1] > 1) wide = true;
+        if (o.el.classList.contains('tgdragging')) continue;   /* in the hand: the drag places it */
+        o.el.style.setProperty('--fb-lo', (top0 + oy - o.base) + 'px');
+        o.el.style.setProperty('--fb-lh', oh + 'px');
+        o.el.classList.add('fb-lay');
+        o.el.__fbCol = o.col;
+      }
+      var py = pts.length ? pts[pts.length - 1] : null;
+      if (py && r.s > py[0] && py[1] > y0 - 5) py[1] = Math.max(pts[pts.length - 2][1] + 1, y0 - 5);   /* free time between two rows can still be chosen */
+      pts.push([r.s, y0], [r.e, Math.round(y[i] + h[i])]);
+    }
+    var fs = Math.max(8, Math.min(ncol > 1 ? 11 : 14, Math.floor((small - 1) / 1.25)));
+    for (i = 0; i < n; i++) {
+      /* two full lines from 2.12 text heights on (a 30-minute task at 14 px), set a little closer until there is room */
+      var it = its[i], wrap = it.h >= fs * 2.12, lh = fs < 9 ? 1.08 : (wrap && it.h < fs * 2.3 ? 1.06 : 1.15), tall = it.h >= fs * 2.3 + 6;
+      it.el.classList.toggle('fb-fs', it.h < 22); it.el.classList.toggle('fb-wrap', wrap); it.el.classList.toggle('fb-tall', tall);
+      it.el.classList.toggle('fb-cols', it.col[1] > 1); it.el.classList.toggle('fb-bare', it.h < 8);   /* no room for letters: none, not half of them */
+      it.el.style.setProperty('--fb-cp', (W - 6) / it.col[1] < 28 ? '1px' : '6px');
+      it.el.style.setProperty('--fb-fs', fs + 'px'); it.el.style.setProperty('--fb-ls', lh);
+      it.el.style.setProperty('--fb-n', Math.max(1, Math.floor((it.h - (tall ? 3 : 0)) / (fs * lh))));
+      if (it.h < 22 || it.col[1] > 1) it.el.title = it.name; else it.el.removeAttribute('title');   /* cut short: the whole name when pointed at */
+    }
+    band.__lay = { cols: wide, xs: xs };
+    if (pts[0][0] > from) pts.unshift([from, 0]);
+    if (pts[pts.length - 1][0] < to - 5) pts.push([to - 5, H]);
+    col.__fbMap.push({ id: bid, top: top0, H: H, from: from, to: to, P: P, pts: stack ? pts : null });
+  }
+  /* A task held over a session: which time is under it? One with room: the hour lines, as anywhere. A full one: by the
+     picture, because its tasks are not on the hour lines. __fbAt: the session's own hours there (heights), or null. */
+  function layAt(col, y) {
+    var ms = (col && col.__fbMap) || [], i;
+    for (i = 0; i < ms.length; i++) if (y >= ms[i].top && y < ms[i].top + ms[i].H) return ms[i];
+    return null;
+  }
+  window.__fbAt = function (col, y) {
+    var m = layAt(col, y);
+    return m ? { id: m.id, lo: m.top, hi: m.top + (m.to - 5 - m.from) * m.P, full: !!m.pts } : null;
+  };
+  window.__fbTimeY = function (col, y) {             /* a height in the day's column -> the height of its time on the hour lines */
+    var m = layAt(col, y), p = m && m.pts, r, t, k;
+    if (!p) return y;
+    r = y - m.top; t = p[p.length - 1][0];
+    if (r < p[0][1]) t = p[0][0];
+    else for (k = 1; k < p.length; k++) if (r < p[k][1] && p[k][1] > p[k - 1][1]) { t = p[k - 1][0] + (r - p[k - 1][1]) / (p[k][1] - p[k - 1][1]) * (p[k][0] - p[k - 1][0]); break; }
+    return m.top + (Math.max(m.from, Math.min(m.to - 5, t)) - m.from) * m.P;
+  };
+  window.__fbLayout = fbLayout;
   /* card 180: a task fitted to the session's end covers the session's bottom edge, and a press there shortened the TASK. In
      the last 10 px of a session the session's edge wins; anywhere higher the task's own handle works as before. On WINDOW,
      capture: the task's resize listens on document (capture) and would start first. */
@@ -44339,7 +44524,9 @@ body[data-fb="on"] .fb-band { display: block; }
       var grip = band && band.querySelector('.fb-grip.bot');
       if (!grip) return;
       var br = band.getBoundingClientRect(), cr = chip.getBoundingClientRect();
-      if (Math.abs(cr.bottom - br.bottom) > 3 || e.clientY < br.bottom - 10) return;
+      /* card 188: tasks are drawn above the bar now - by its TIME it ends where the session ends */
+      var endT = col.getBoundingClientRect().top + (parseFloat(chip.style.top) || 0) + (parseFloat(chip.style.height) || cr.height);
+      if (Math.abs(endT - br.bottom) > 3 || e.clientY < br.bottom - 10) return;
       e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
       var fw = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY,
         screenX: e.screenX, screenY: e.screenY, button: 0, buttons: 1, pointerId: e.pointerId, pointerType: e.pointerType, isPrimary: true });
@@ -44350,48 +44537,33 @@ body[data-fb="on"] .fb-band { display: block; }
   /* card 179: a task the session does not hold keeps its time and is drawn BESIDE the session, in a lane of its own; the
      session's own tasks share the session's lane. One owner for these positions: it runs after every marking. */
   function fbLanes() {
-    if (document.body.classList.contains('fb-moving')) return;   /* never while a session is being carried */
-    var cols = document.querySelectorAll('.tgcol'), c;
-    function greedy(items) {                                      /* interval lanes by drawn top/bottom */
-      items.sort(function (a, b) { return a.t - b.t; });
-      var ends = [], k, i;
-      for (i = 0; i < items.length; i++) {
-        for (k = 0; k < ends.length; k++) if (ends[k] <= items[i].t + 0.5) break;
-        if (k === ends.length) ends.push(0);
-        ends[k] = items[i].b; items[i].lane = k;
-      }
-      return ends.length;
-    }
+    var moving = document.body.classList.contains('fb-moving');   /* a session being carried: only its own tasks' places in it */
+    var cols = document.querySelectorAll('.tgcol'), c, bi, q, i2;
     for (c = 0; c < cols.length; c++) {
-      var col = cols[c], bands = col.querySelectorAll('.fb-band'), bi;
+      var col = cols[c], bands = col.querySelectorAll('.fb-band');
       if (!bands.length) continue;
-      var chips = col.querySelectorAll('.tgevent'), q;
+      var chips = col.querySelectorAll('.tgevent.fb-inside');
       for (bi = 0; bi < bands.length; bi++) {
-        var band = bands[bi], bid = band.getAttribute('data-fb');
-        band.style.left = ''; band.style.right = ''; band.style.width = '';
-        var bt = parseFloat(band.style.top) || band.offsetTop, bb = bt + band.offsetHeight;
-        var mine = [], others = [];
+        var band = bands[bi], bid = band.getAttribute('data-fb'), lay = band.__lay || { cols: false, xs: false };
+        if (!moving) { band.style.left = ''; band.style.right = ''; band.style.width = ''; }
+        var others = moving ? [] : layOthers(col, band), k = layLanes(others), share = 100 / (k + 1), x0 = lay.xs ? share * .34 : 0;
+        if (k) {
+          band.style.left = '0'; band.style.right = 'auto'; band.style.width = share + '%';
+          for (i2 = 0; i2 < others.length; i2++) {
+            var o = others[i2].el;
+            if (!o.hasAttribute('data-l0')) { o.setAttribute('data-l0', o.style.left); o.setAttribute('data-w0', o.style.width); }
+            o.classList.add('fb-lane');
+            o.style.left = (share * (1 + others[i2].lane)) + '%'; o.style.width = share + '%';
+          }
+        }
         for (q = 0; q < chips.length; q++) {
-          var ch = chips[q], ct = ch.offsetTop, cb = ct + ch.offsetHeight;
-          if (cb <= bt + 1 || ct >= bb - 1 || ch.offsetHeight < 2) continue;
-          if (ch.classList.contains('fb-inside')) { if (ch.getAttribute('data-fb-in') === bid || !ch.getAttribute('data-fb-in')) mine.push({ el: ch, t: ct, b: cb }); }
-          else others.push({ el: ch, t: ct, b: cb });
-        }
-        if (!others.length) continue;
-        var k = greedy(others), share = 100 / (k + 1), m = mine.length ? greedy(mine) : 1, i2;
-        band.style.left = '0'; band.style.right = 'auto'; band.style.width = share + '%';
-        for (i2 = 0; i2 < others.length; i2++) {
-          var o = others[i2].el;
-          if (!o.hasAttribute('data-l0')) { o.setAttribute('data-l0', o.style.left); o.setAttribute('data-w0', o.style.width); }
-          o.classList.add('fb-lane');
-          o.style.left = (share * (1 + others[i2].lane)) + '%'; o.style.width = share + '%';
-        }
-        for (i2 = 0; i2 < mine.length; i2++) {
-          var me = mine[i2].el, w = share / m;
+          var me = chips[q], gc = me.__fbCol || [0, 1], w = (share - x0) / gc[1];
+          if (me.getAttribute('data-fb-in') !== bid || me.classList.contains('tgdragging')) continue;
           if (!me.hasAttribute('data-l0')) { me.setAttribute('data-l0', me.style.left); me.setAttribute('data-w0', me.style.width); }
           me.classList.add('fb-lane');
-          me.style.left = (w * mine[i2].lane) + '%'; me.style.width = w + '%';
-          me.style.setProperty('--fb-w', w + '%');
+          me.style.left = 'calc(' + (x0 + w * gc[0]) + '% - ' + (gc[0] * 6 / gc[1]) + 'px)';   /* 6 px from its edges and between them (card 171) */
+          me.style.width = w + '%';
+          me.style.setProperty('--fb-w', 'calc(' + w + '% + ' + (6 - 6 / gc[1]) + 'px)');
         }
       }
     }
@@ -46119,21 +46291,41 @@ function buildCompactTime(initHHMM, onPick, onCancel) {
      --fb-w is that inline width, handed over by markInside(); 12 px off it = 6 px each side. */
   width: calc(var(--fb-w, 100%) - 12px) !important;
 }
-/* card 180: a short chip inside a session - smaller text, down to 8 px, and less padding so the title still shows */
-:root body[data-fb="on"] .tgevent.fb-inside.fb-fs,
-:root body[data-fb="on"] #dayView .tgevent.fb-inside.fb-fs .tgevent-title,
-:root body[data-fb="on"] #weekGrid .tgevent.fb-inside.fb-fs .tgevent-title,
-:root body[data-fb="on"] .tgevent.fb-inside.fb-fs .tgevent-title,
-:root body[data-fb="on"] .tgevent.fb-inside.fb-fs .tgevent-time {
+/* card 188: where fbLayout() draws a session's task - its offset, its height, the session's one text size. In the hand the
+   drag places it; while its own edge is pulled, that sets its height. */
+:root body[data-fb="on"] .tgevent.fb-inside.fb-lay:not(.tgdragging) { margin-top: var(--fb-lo, 0px) !important; }
+:root body[data-fb="on"] .tgevent.fb-inside.fb-lay:not(.tgresizing) { height: var(--fb-lh) !important; min-height: 0 !important; }
+:root body[data-fb="on"] .tgevent.fb-inside.fb-lay { padding-top: 0 !important; padding-bottom: 0 !important; border-top-width: 0 !important; border-bottom-width: 0 !important; align-items: center !important; }
+:root body[data-fb="on"] .tgevent.fb-inside.fb-lay.fb-tall { padding-top: 3px !important; align-items: flex-start !important; }
+:root body[data-fb="on"] .tgevent.fb-inside.fb-lay,
+:root body[data-fb="on"] #dayView .tgevent.fb-inside.fb-lay .tgevent-title,
+:root body[data-fb="on"] #weekGrid .tgevent.fb-inside.fb-lay .tgevent-title,
+:root body[data-fb="on"] .tgevent.fb-inside.fb-lay .tgevent-title {
   font-size: var(--fb-fs, 14px) !important;
-  line-height: 1.15 !important;
+  line-height: var(--fb-ls, 1.15) !important;
 }
-:root body[data-fb="on"] .tgevent.fb-inside.fb-fs { padding-top: 1px !important; padding-bottom: 0 !important; }
-:root body[data-fb="on"] .tgevent.fb-inside.fb-fs .tgevent-title {
+:root body[data-fb="on"] .tgevent.fb-inside.fb-lay.fb-wrap .tgevent-title {
+  display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: var(--fb-n, 2); overflow: hidden !important;
+}
+:root body[data-fb="on"] .tgevent.fb-inside.fb-lay:not(.fb-wrap) .tgevent-title {
   white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; display: block !important;
   overflow-wrap: normal !important; word-break: normal !important;
 }
-:root body[data-fb="on"] .tgevent.fb-inside.fb-fs .tgevent-time { display: none !important; }
+:root body[data-fb="on"] .tgevent.fb-inside.fb-fs .tgresize { height: 4px; }
+:root body[data-fb="on"] #weekGrid .tgevent.fb-inside.fb-lay.fb-cols,
+:root body[data-fb="on"] #dayView .tgevent.fb-inside.fb-lay.fb-cols,
+:root body[data-fb="on"] .tgevent.fb-inside.fb-lay.fb-cols { padding-left: var(--fb-cp, 6px) !important; padding-right: 1px !important; }
+:root body[data-fb="on"] .tgevent.fb-inside.fb-bare .tgevent-title { visibility: hidden; }
+/* card 188: a session too short for its title and bar at full size */
+.fb-band.fb-sm, .fb-band.fb-xs { padding: 0; }
+.fb-band.fb-sm:after, .fb-band.fb-xs:after { top: 0; bottom: 0; }
+.fb-band.fb-sm .fb-strip { top: 0; height: 12px; }
+.fb-band.fb-sm .fb-end { bottom: 0; height: 4px; }
+.fb-band.fb-sm .fb-strip span, .fb-band.fb-xs .fb-strip span { font-size: 8px; }
+.fb-band.fb-sm .fb-grip, .fb-band.fb-xs .fb-grip { height: 4px; }
+.fb-band.fb-sm .fb-grip:before, .fb-band.fb-xs .fb-grip:before { top: 1px; }
+.fb-band.fb-xs .fb-strip { top: 0; height: 100%; right: auto; width: 34%; border-radius: 0; padding: 0 4px; }
+.fb-band.fb-xs .fb-end { display: none; }
 /* a flagged stranger keeps its amber edge - that mark still has to read */
 :root body[data-fb="on"] #dayView .tgevent.fb-inside.fb-bad,
 :root body[data-fb="on"] #weekGrid .tgevent.fb-inside.fb-bad,
