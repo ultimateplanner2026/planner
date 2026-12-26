@@ -2399,7 +2399,7 @@ aside#treePane { overflow-y: auto; }
 body.tg-moving, body.tg-moving * { cursor: grabbing !important; }
 #tgDragTime { position: fixed; z-index: 2147483000; pointer-events: none; padding: 2px 8px; border-radius: 6px; background: #2f6feb; color: #fff;
   font: 600 12px/17px ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
-.tgevent { cursor: grab; touch-action: none; user-select: none; }
+.tgevent { cursor: grab; touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }   /* card 192: was none - a thumb could not scroll from a task */
 
 /* Delete confirmation dialog. */
 .del-count { font-size: 12px; color: var(--text-dim); margin: 8px 0 4px; }
@@ -2503,7 +2503,7 @@ body.tg-moving, body.tg-moving * { cursor: grabbing !important; }
 }
 
 /* All-day chips are draggable onto the time grid and between days. */
-.tgchip { cursor: grab; user-select: none; touch-action: none; }
+.tgchip { cursor: grab; touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .tgchip.tgdragging { opacity: 0.75; cursor: grabbing; }
 .tgalldaycell.tgdrop { background: var(--accent-soft); }
 
@@ -2564,7 +2564,7 @@ body.tg-moving, body.tg-moving * { cursor: grabbing !important; }
   align-self: flex-start;
   display: inline-block;
 }
-.mchip { cursor: grab; user-select: none; touch-action: none; }
+.mchip { cursor: grab; touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .mchip.tgdragging { opacity: 0.75; cursor: grabbing; }
 
 /* Inline date picker for tree rows - the bare native input showed no calendar. */
@@ -7989,7 +7989,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-25 19:02 TEST</span>
+    <span id="buildStamp">build 2026-12-25 22:28 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -12718,6 +12718,62 @@ renderAll();
 })();
 
 /* ===== m43 ===== */
+/* ================================================================= CARD 192
+   2026-12-25, operator, on the phone: "As I use my thumb to go up and down. It automatically moves the tasks up and down. I want to
+   continue that feature on the phone but I don't want it to be so sensitive". Any 8 px of thumb moved the task, and the calendar did
+   not scroll at all from a task: one swipe took 9:00 to 6:30.
+   A finger now scrolls. Only a finger that stays still on a task for HOLD ms picks it up: the press is then sent once more, marked
+   __held, and every drag below starts from THAT press. A mouse is not touched: it drags at once. */
+(function () {
+  var HOLD = 500, SLOP = 10, wait = null, held = null, down = null, liftedAt = -1e9, glideAt = -1e9;
+  var SEL = '.tgevent, .tgchip, .mchip';
+  function finger(e) { return e.pointerType === 'touch' || e.pointerType === 'pen'; }
+  window.__notHeld = function (e) { return finger(e) && !e.__held; };        /* a finger that may still be scrolling */
+  function still(e) { if (held !== null && e.cancelable) e.preventDefault(); }
+  function drop() { if (wait) { clearTimeout(wait.timer); wait = null; } }
+  function pick() {
+    var w = wait, t = w && w.target; wait = null;
+    if (!w) return;
+    var now = document.elementFromPoint(w.x, w.y), a = t.closest(SEL), b = now && now.closest ? now.closest(SEL) : null;
+    if (!b || a.dataset.nodeId !== b.dataset.nodeId) return;                 /* the calendar moved or was redrawn: only the same task */
+    t = now;
+    held = w.id;
+    var ev = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: w.x, clientY: w.y, button: 0, buttons: 1,
+      pointerId: w.id, pointerType: w.type, isPrimary: true });
+    ev.__held = true;
+    t.dispatchEvent(ev);
+  }
+  window.addEventListener('pointerdown', function (e) {
+    if (e.__held || e.__fbFwd || !finger(e)) return;
+    drop();
+    if (held !== null || !e.isPrimary || !e.target.closest || !e.target.closest(SEL)) return;
+    down = e.pointerId;
+    e.target.addEventListener('touchmove', still, { passive: false });       /* a redraw takes this element off the page; its touch still comes to it alone */
+    if (performance.now() - glideAt < 150) return;                        /* this touch stops a calendar still gliding */
+    wait = { id: e.pointerId, type: e.pointerType, target: e.target, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, timer: setTimeout(pick, HOLD) };
+  }, true);
+  window.addEventListener('pointermove', function (e) {
+    if (!wait || e.pointerId !== wait.id) return;
+    var dx = e.clientX - wait.x0, dy = e.clientY - wait.y0;
+    if (dx * dx + dy * dy > SLOP * SLOP) drop();
+    else { wait.x = e.clientX; wait.y = e.clientY; }
+  }, true);
+  function end(e) {
+    if (wait && e.pointerId === wait.id) drop();
+    if (e.pointerId === held) held = null;
+    if (e.pointerId === down) down = null;
+  }
+  window.addEventListener('pointerup', end, true);
+  window.addEventListener('pointercancel', end, true);
+  /* gliding on after a finger let go; not the page's own scrolling (it puts the calendar back after a redraw) */
+  window.addEventListener('touchend', function () { liftedAt = performance.now(); }, { capture: true, passive: true });
+  window.addEventListener('scroll', function () { var t = performance.now(); if (t - liftedAt < 150 || t - glideAt < 150) glideAt = t; }, true);
+  /* picked up: the page must not scroll under it. Has to be there from the start, or an iPhone does not listen to it */
+  document.addEventListener('touchmove', still, { passive: false });
+  /* an Android phone opens the menu on a hold; here a hold picks the task up (the three dots open the menu) */
+  window.addEventListener('contextmenu', function (e) { if (down !== null) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+})();
+
 (function () {
   var drag = null;
 
@@ -12837,7 +12893,7 @@ renderAll();
   }
   function putBack() {
     if (!drag) return;
-    var moved = drag.moved; drag = null; stop();
+    var moved = drag.moved; drag.el.classList.remove('tgdragging'); drag = null; stop();
     if (moved) { window.__suppressClick = true; setTimeout(function () { window.__suppressClick = false; }, 400); window.renderAll(); }
   }
 
@@ -12845,6 +12901,7 @@ renderAll();
     if (e.button !== 0) return;
     var ev = e.target.closest ? e.target.closest('.tgevent') : null;
     if (!ev) return;
+    if (window.__notHeld(e)) return;                   /* card 192: a finger scrolls until it has held */
     var id = ev.dataset.nodeId;
     if (!id || !window.findNode(id)) return;           /* an event from another calendar is not ours to move */
     if (drag) return;                                  /* a second finger: the first one still holds its task */
@@ -12853,6 +12910,7 @@ renderAll();
              /* a finger rolls 5-7 px in an ordinary tap: that must open, not move. px before a press becomes a drag */
              slop: e.pointerType === 'mouse' ? (e.target.closest('.actbtn') ? 6 : 4) : (e.target.closest('.actbtn') ? 10 : 8),
              col: ev.closest('.tgcol'), moved: false };
+    if (e.__held) ev.classList.add('tgdragging');      /* card 192: lifted, so it can be seen that it may move now */
   });
 
   document.addEventListener('pointermove', function (e) {
@@ -12967,8 +13025,10 @@ renderAll();
     if (e.button !== 0) return;
     var chip = e.target.closest ? e.target.closest('.tgchip') : null;
     if (!chip) return;
+    if (window.__notHeld(e)) return;                   /* card 192: a finger scrolls until it has held */
     var id = chip.dataset.nodeId;
     if (!id) return;
+    if (e.__held) chip.classList.add('tgdragging');
     drag = {el: chip, id: id, startX: e.clientX, startY: e.clientY, moved: false};
   });
 
@@ -13039,7 +13099,7 @@ renderAll();
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
     var ev = e.target.closest ? e.target.closest('.tgevent') : null;
-    if (!ev || !ev.dataset.nodeId) { pressed = null; return; }
+    if (!ev || !ev.dataset.nodeId || window.__notHeld(e)) { pressed = null; return; }   /* card 192 */
     pressed = {id: ev.dataset.nodeId, x: e.clientX, y: e.clientY};
   }, true);
 
@@ -13769,6 +13829,8 @@ renderAll();
     if (e.button !== 0) return;
     var chip = e.target.closest ? e.target.closest('.mchip') : null;
     if (!chip || !chip.dataset.nodeId) return;
+    if (window.__notHeld(e)) return;                   /* card 192: a finger scrolls until it has held */
+    if (e.__held) chip.classList.add('tgdragging');
     drag = { el: chip, id: chip.dataset.nodeId, startX: e.clientX, startY: e.clientY, moved: false };
   });
 
@@ -18898,6 +18960,7 @@ function surfaceArrivals() {
   document.addEventListener('pointerdown', function (e) {
     var handle = e.target.closest ? e.target.closest('.tgresize') : null;
     if (!handle) return;
+    if (window.__notHeld(e)) return;                   /* card 192: a finger scrolls until it has held */
     var ev = handle.closest('.tgevent');
     if (!ev || !ev.dataset.nodeId) return;
     e.preventDefault();
@@ -44874,7 +44937,7 @@ body[data-fb="on"] .fb-band { display: block; }
   window.addEventListener('pointerdown', function (e) {
     try {
       var rz = e.target && e.target.closest ? e.target.closest('.tgresize') : null;
-      if (!rz || e.__fbFwd) return;
+      if (!rz || e.__fbFwd || window.__notHeld(e)) return;   /* card 192 */
       var chip = rz.closest('.tgevent.fb-inside'), col = chip && chip.closest('.tgcol');
       if (!chip || !col) return;
       var bid = chip.getAttribute('data-fb-in'), band = bid ? col.querySelector('.fb-band[data-fb="' + bid + '"]') : null;
