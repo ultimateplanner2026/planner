@@ -7989,7 +7989,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-25 15:09 TEST</span>
+    <span id="buildStamp">build 2026-12-25 19:02 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -16843,6 +16843,7 @@ function surfaceArrivals() {
       if (window.toast) window.toast('Restored "' + (entry.node.title || 'Focus session') + '"', 'ok');
       return;
     }
+    entry.node.at = Date.now();                          /* card 191 */
     var target = null;
     if (entry.parentId) {
       var pf = window.findNode(entry.parentId);
@@ -21472,7 +21473,7 @@ function firstConnect(remote, rAt, lAt) {
   }
 
   window.stampClocks = function () {
-    var d = window.Store && window.Store.data;
+    var d = window.Store && window.Store.data, un = window.__undoing;      /* card 191: see timeOf() in the Undo module */
     if (!d) return;
     var c = collect(d);
     var next = Math.max(Number(d.clock) || 0, c.max);
@@ -21497,13 +21498,13 @@ function firstConnect(remote, rAt, lAt) {
            above it came from the other device); taking that for a move undid a real one. The first look after a load only records. */
         var pk = placeOf(e), was = places.hasOwnProperty(id) ? places[id] : (placed ? e.node.pk : pk);
         if (e.node.pk === undefined) e.node.pk = pk;
-        else if (was !== pk) { e.node.pk = pk; e.node.pat = Date.now(); }
+        else if (was !== pk) { e.node.pk = pk; e.node.pat = un ? (Number(e.node.pat) || 0) + 1 : Date.now(); }
         places[id] = pk;
       }
       if (!e.node.clock) { next = next + 1; e.node.clock = next; e.node.by = dev;
         e.node.at = Date.now(); hashes[id] = h; continue; }
       if (hashes[id] !== undefined && hashes[id] !== h) { next = next + 1; e.node.clock = next;
-        e.node.by = dev; e.node.at = Date.now(); }
+        e.node.by = dev; e.node.at = un ? (Number(e.node.at) || 0) + 1 : Date.now(); }
       hashes[id] = h;
     }
     placed = true;                       /* card 190 */
@@ -21533,23 +21534,7 @@ function firstConnect(remote, rAt, lAt) {
       if (!c.map[id].tomb) places[id] = placeOf(c.map[id]);
     }
     syncPrev = syncItems(d);
-  };
-
-  /* Undo puts a whole earlier copy back. A task it moves back still carries the position record it had
-     before the move, so without this an undone move would never reach the other device. */
-  window.__stampMovedSince = function (before, after) {
-    if (!before || !after) return;
-    var b = [], a = [], pos = {}, i, e, pk, now = Date.now();
-    walk(before.tree || [], null, b);
-    for (i = 0; i < b.length; i++) {
-      pos[String(b[i].node.id)] = (b[i].parentId == null ? '' : String(b[i].parentId)) + '|' + (b[i].prev == null ? '' : String(b[i].prev));
-    }
-    walk(after.tree || [], null, a);
-    for (i = 0; i < a.length; i++) {
-      e = a[i];
-      pk = (e.parentId == null ? '' : String(e.parentId)) + '|' + (e.prev == null ? '' : String(e.prev));
-      if (pos.hasOwnProperty(String(e.node.id)) && pos[String(e.node.id)] !== pk) { e.node.pk = pk; e.node.pat = now; }
-    }
+    try { if (window.__undoAfter) window.__undoAfter(); } catch (e) {}          /* card 191 */
   };
 
   function winner(a, b) {
@@ -21834,7 +21819,7 @@ function firstConnect(remote, rAt, lAt) {
           n = list[i];
           if (!n) continue;
           if (String(n.id) === id) {
-            n.at = now; n.clock = (Number(d.clock) || 0) + 1; d.clock = n.clock; n.by = deviceId();
+            n.at = Math.max(now, window.__undoing ? Number(n.at) || 0 : 0); n.clock = (Number(d.clock) || 0) + 1; d.clock = n.clock; n.by = deviceId();
             return true;
           }
           if (find(n.children)) return true;
@@ -21857,17 +21842,18 @@ function firstConnect(remote, rAt, lAt) {
     var cur = syncItems(d);
     if (syncPrev === null) { syncPrev = cur; return; }
     var reg = isPlainObject(d.sync) ? d.sync : (d.sync = {});
-    var now = Date.now(), k, r, age;
+    var now = Date.now(), k, r, age, un = window.__undoing;
+    function when(k) { return un ? (Math.max(Array.isArray(reg[k]) ? Number(reg[k][0]) + 1 : 0, un.del[k] || 0) || un.at + 1) : now; }   /* card 191 */
     for (k in syncPrev) {
-      if (syncPrev.hasOwnProperty(k) && !cur.hasOwnProperty(k)) reg[k] = [now, 0];
+      if (syncPrev.hasOwnProperty(k) && !cur.hasOwnProperty(k)) reg[k] = [when(k), 0];
     }
     for (k in cur) {
       if (!cur.hasOwnProperty(k)) continue;
       r = reg[k];
       if (!syncPrev.hasOwnProperty(k)) {
-        if (Array.isArray(r) && r[1] === 0) { reg[k] = [now, 1, cur[k]]; syncRevive(d, k, now); }
+        if (Array.isArray(r) && r[1] === 0) { reg[k] = [when(k), 1, cur[k]]; syncRevive(d, k, reg[k][0]); }
       } else if (cur[k] !== '1' && cur[k] !== syncPrev[k]) {
-        reg[k] = [now, 1, cur[k]];
+        reg[k] = [when(k), 1, cur[k]];
       }
     }
     /* a change record is only needed while another device might still hold the older state */
@@ -30680,7 +30666,7 @@ if (r.freq === 'yearly') {
           for (k3 in n3) seen[k3] = 1;
           for (k3 in seen) {
             if (k3 === 'children' || k3 === 'id') continue;
-            if (k3.indexOf('__') === 0) continue;   /* in-memory only, never a real edit */
+            if (k3.indexOf('__') === 0 || STAMP[k3]) continue;   /* in-memory only, or an edit time: never a real edit */
             if (same(w3[k3], n3[k3])) continue;
             return (n3.title || w3.title || 'Untitled') + ' — ' + k3 + ' ' +
                    shown(w3[k3]) + ' → ' + shown(n3[k3]);
@@ -30708,63 +30694,253 @@ if (r.freq === 'yearly') {
      already being asked. A change that only adds keys whose value is null or
      undefined - a default being filled in - is not something the operator did,
      and must not take a slot in a 30-deep undo stack. */
-  var NOT_AN_EDIT = { repeat: 1, block: 1, tags: 1, areaId: 1,
-                      endDate: 1, notesHtml: 1 };
-
-  function onlyDefaultsFilledIn(aJson, bJson) {
-    try {
-      var a = JSON.parse(aJson), b = JSON.parse(bJson);
-      function flat(d, into) {
-        var list = (d && d.tree) || [];
-        (function walk(ns) {
-          for (var i = 0; i < ns.length; i++) {
-            into[ns[i].id] = ns[i];
-            if (ns[i].children) walk(ns[i].children);
-          }
-        })(list);
-        return into;
-      }
-      var A = flat(a, {}), B = flat(b, {}), id;
-      /* any node added or removed is a real change */
-      for (id in A) if (!B[id]) return false;
-      for (id in B) if (!A[id]) return false;
-      var sawSomething = false;
-      for (id in B) {
-        var x = A[id], y = B[id], k, keys = {};
-        for (k in x) keys[k] = 1;
-        for (k in y) keys[k] = 1;
-        for (k in keys) {
-          if (k === 'children') continue;
-          var sx = JSON.stringify(x[k]), sy = JSON.stringify(y[k]);
-          if (sx === sy) continue;
-          sawSomething = true;
-          /* was absent, is now the empty default -> a default being filled in */
-          var wasBlank = (x[k] === undefined || x[k] === null);
-          var nowBlank = (y[k] === undefined || y[k] === null);
-          if (wasBlank && nowBlank && NOT_AN_EDIT[k]) continue;
-          return false;            /* a real edit */
-        }
-      }
-      return sawSomething;         /* something moved, all of it defaults */
-    } catch (e) { return false; }  /* never swallow a change we cannot read */
+  /* ================================================================= CARD 191
+     2026-12-25, operator: "if I say undo, it will basically undo whatever is on that device, not on the other one".
+     An entry used to be a copy of the WHOLE planner, put back whole. So it also took back whatever the other device had
+     changed since that copy, and - because the copy carried the old delete records too - a task whose delete was undone was
+     deleted again by the other device half a minute later, without even being in Deleted.
+     An entry is now only WHAT CHANGED HERE. Undo takes that back in the planner as it is now; a value the other device has
+     changed since is left alone. The save after it stamps and records it like any other edit, so it reaches the other device. */
+  var STAMP = { at: 1, clock: 1, by: 1, pk: 1, pat: 1, noteOut: 1, notesAt: 1, updatedAt: 1 };
+  var NOT_MINE = { tree: 1, sync: 1, clock: 1, deviceId: 1, version: 1, build: 1, updatedAt: 1, fbInMig: 1, treeKeepMig: 1, fbPairMend: 1 };
+  function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+  function idOf(v) { var n = isObj(v) ? (isObj(v.node) ? v.node : v) : null; return n && n.id != null ? String(n.id) : null; }
+  function copyOf(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+  /* bookkeeping, not something a person did. A numeric `at` is an edit time; a text one ("09:00") is a value. */
+  function skipKey(k, v) { return k.indexOf('__') === 0 || k === 'updatedAt' || k === 'notesAt' || (k === 'at' && typeof v === 'number') || (k === 'clock' && typeof v === 'number'); }
+  /* the same text for the same value. blank = inside a task, where drawing fills empty fields in: '' false [] {} = not there */
+  function canon(v, blank) {
+    if (v == null || (blank && (v === '' || v === false))) return '';
+    if (Array.isArray(v)) return blank && !v.length ? '' : '[' + v.map(function (x) { return canon(x, blank) || '~'; }).join(',') + ']';
+    if (typeof v !== 'object') return JSON.stringify(v);
+    var ks = Object.keys(v).sort(), out = [], i, c;
+    for (i = 0; i < ks.length; i++) {
+      if (skipKey(ks[i], v[ks[i]])) continue;
+      c = canon(v[ks[i]], blank); if (c) out.push(ks[i] + ':' + c);
+    }
+    return blank && !out.length ? '' : '{' + out.join(',') + '}';
   }
+  function alike(x, y, blank) { return x === y || canon(x, blank) === canon(y, blank); }
+  function allIds(l) { var seen = {}; return l.every(function (x) { var i = idOf(x); if (i === null || seen[i]) return false; return (seen[i] = true); }); }
+  function allPlain(l) { var seen = {}; return l.every(function (x) { if (x === null || typeof x === 'object' || seen[typeof x + x]) return false; return (seen[typeof x + x] = true); }); }
+  function only(l, m) { return l.filter(function (i) { return m[i]; }); }
+  function mapIds(l) { var m = {}; l.forEach(function (x) { m[idOf(x)] = x; }); return m; }
 
-  function record() {
-    if (restoring) return;
-    if (prev !== null) {
-      var cur = snap();
-      if (cur !== null && cur !== prev && !onlyDefaultsFilledIn(prev, cur)) {
-        stack.push(prev);
-        /* BOARD 27 CARD 2 - what the change WAS, so the Undo tab can list it.
-           Kept in step with `stack` (same push, same shift) so an entry and its
-           description can never drift apart. */
-        notes.push({ what: describe(prev, cur), at: Date.now() });
-        if (stack.length > MAX) { stack.shift(); notes.shift(); }
+  /* what turned b into a; null = nothing a person did */
+  function diff(b, a, blank) {
+    if (alike(b, a, blank) || (b === undefined && !canon(a, true))) return null;      /* or drawing filled an empty one in */
+    /* a map that starts or ends here (a habit's ticks, a repeating task's days) is a change to each entry; an ITEM is one thing */
+    var map = function (v) { return isObj(v) && (blank ? Object.keys(v).every(function (k) { return /^\d{4}-\d\d-\d\d/.test(k); }) : v.id == null && v.updatedAt == null); };
+    var fresh = b == null && map(a), over = a == null && map(b);
+    if (fresh) b = {};
+    if (over) a = {};
+    if (b == null && Array.isArray(a) && allPlain(a)) b = [];
+    if (a == null && Array.isArray(b) && allPlain(b)) a = [];
+    if (isObj(b) && isObj(a)) {
+      var o = { t: 'o', k: {}, fresh: fresh, over: over }, k;
+      for (k in b) if (!skipKey(k, b[k])) { var d1 = diff(b[k], a[k], blank); if (d1) o.k[k] = d1; }
+      for (k in a) if (!(k in b) && !skipKey(k, a[k])) { var d2 = diff(undefined, a[k], blank); if (d2) o.k[k] = d2; }
+      return Object.keys(o.k).length ? o : null;
+    }
+    if (Array.isArray(b) && Array.isArray(a) && b.length + a.length) {
+      if (allIds(b) && allIds(a)) {
+        var mb = mapIds(b), ma = mapIds(a), ib = b.map(idOf), ia = a.map(idOf), l = { t: 'i', del: [], add: {}, ch: {}, was: ib };
+        ib.forEach(function (i) { if (!ma[i]) l.del.push(mb[i]); else { var d3 = diff(mb[i], ma[i], blank); if (d3) l.ch[i] = d3; } });
+        ia.forEach(function (i) { if (!mb[i]) l.add[i] = ma[i]; });
+        if (only(ib, ma).join() !== only(ia, mb).join()) l.now = only(ia, mb);
+        return l;
+      }
+      if (allPlain(b) && allPlain(a)) {                  /* skipped days, tags: a set, so each member stands alone */
+        var gone = b.filter(function (x) { return a.indexOf(x) < 0; }), came = a.filter(function (x) { return b.indexOf(x) < 0; });
+        if (gone.length + came.length) return { t: 'l', gone: gone, came: came, was: b };
       }
     }
-    prev = snap();
-    label();
+    return { t: 's', b: b, a: a };
   }
+
+  /* the tree, flat: each task without its children, and the order under each parent ('' = top level) */
+  function flat(list) {
+    var f = { m: {}, ids: [], kids: {} };
+    (function walk(l, p) {
+      var row = f.kids[p] = f.kids[p] || [];
+      for (var i = 0; l && i < l.length; i++) {
+        var n = l[i]; if (!n || n.id == null || f.m[n.id]) continue;
+        var id = String(n.id); f.m[id] = { n: n, p: p }; f.ids.push(id); row.push(id); walk(n.children, id);
+      }
+    })(list || [], '');
+    return f;
+  }
+  function bare(n) { var o = {}, k; for (k in n) if (k !== 'children') o[k] = n[k]; return o; }
+  function plain(n) { var o = {}, k; for (k in n) if (k !== 'children' && !STAMP[k]) o[k] = n[k]; return o; }
+  /* the longest run already in order stays; the rest were moved */
+  function movedIn(was, now) {
+    var at = {}, len = [], from = [], best = -1, i, j, keep = {};
+    was.forEach(function (x, q) { at[x] = q; });
+    if (was.join() === now.join()) return [];
+    for (i = 0; i < now.length; i++) {
+      len[i] = 1; from[i] = -1;
+      for (j = 0; j < i; j++) if (at[now[j]] < at[now[i]] && len[j] + 1 > len[i]) { len[i] = len[j] + 1; from[i] = j; }
+      if (best < 0 || len[i] > len[best]) best = i;
+    }
+    for (i = best; i >= 0; i = from[i]) keep[now[i]] = 1;
+    return was.filter(function (x) { return !keep[x]; });
+  }
+  function diffTree(b, a) {
+    var B = flat(b), A = flat(a), t = { gone: [], came: {}, moved: [], ch: {}, rows: {} }, p, any = 0;
+    B.ids.forEach(function (id) {
+      var x = B.m[id], y = A.m[id];
+      if (!y) { t.gone.push({ id: id, p: x.p, n: bare(x.n) }); t.rows[x.p] = B.kids[x.p]; any = 1; return; }
+      if (x.p !== y.p) { t.moved.push({ id: id, p: x.p, to: y.p }); t.rows[x.p] = B.kids[x.p]; any = 1; }
+      var k, c = {}, hit = 0, d;
+      for (k in x.n) if (k !== 'children' && !STAMP[k] && k.indexOf('__')) { d = diff(x.n[k], y.n[k], true); if (d) { c[k] = d; hit = 1; } }
+      for (k in y.n) if (k !== 'children' && !STAMP[k] && k.indexOf('__') && !(k in x.n)) { d = diff(undefined, y.n[k], true); if (d) { c[k] = d; hit = 1; } }
+      if (hit) { t.ch[id] = c; any = 1; }
+    });
+    A.ids.forEach(function (id) { if (!B.m[id]) { t.came[id] = { n: plain(A.m[id].n), p: A.m[id].p }; any = 1; } });
+    for (p in B.kids) {
+      if (!A.kids[p]) continue;
+      var same = function (id) { return B.m[id] && A.m[id] && B.m[id].p === p && A.m[id].p === p; };
+      movedIn(B.kids[p].filter(same), A.kids[p].filter(same)).forEach(function (id) { t.moved.push({ id: id, p: p, to: p }); t.rows[p] = B.kids[p]; any = 1; });
+    }
+    return any ? t : null;
+  }
+  function changeOf(beforeJson, afterJson) {
+    var b = JSON.parse(beforeJson), a = JSON.parse(afterJson), e = { top: {} }, k, d, any = 0;
+    e.tree = diffTree(b.tree, a.tree); if (e.tree) any = 1;
+    function part(k) {
+      if (NOT_MINE[k] || k.indexOf('__') === 0) return;
+      d = diff(b[k] == null ? (Array.isArray(a[k]) ? [] : isObj(a[k]) ? {} : b[k]) : b[k], a[k]);
+      if (d) { e.top[k] = d; any = 1; }
+    }
+    for (k in b) part(k);
+    for (k in a) if (!(k in b)) part(k);
+    return any ? e : null;
+  }
+
+  /* AN UNDO CARRIES THE TIME JUST AFTER THE CHANGE IT TAKES BACK, not the time of the press. That beats the change on every
+     device, and loses to anything the other device wrote after it - words still on their way here, or written while this one was
+     offline, are never wiped by an undo. stampClocks and syncTrack do the same while window.__undoing is set. */
+  function timeOf(v) { var t = isObj(v) ? (v.at != null ? v.at : v.updatedAt) : 0; return typeof t === 'number' ? t : Date.parse(t || '') || 0; }
+  function touch(v, cur, r) {
+    if (!isObj(v)) return v;
+    var t = Math.max(timeOf(v), timeOf(cur), cur === undefined ? r.at : 0) + 1;
+    if (v.updatedAt != null) v.updatedAt = typeof v.updatedAt === 'number' ? t : new Date(t).toISOString();
+    if (typeof v.at === 'number') v.at = t;
+    if (isObj(v.node) && typeof v.node.at === 'number') v.node.at = Math.max(v.node.at, r.at) + 1;       /* back into Deleted */
+    return v;
+  }
+  /* cur with change d taken back. r.hit = taken back, r.kept = left because it is no longer what this device made it */
+  function back(cur, d, r, blank) {
+    var k, v;
+    if (d.t === 's') {
+      if (alike(cur, d.b, blank)) return cur;
+      if (!alike(cur, d.a, blank)) { r.kept++; return cur; }
+      r.hit++; return touch(copyOf(d.b), cur, r);
+    }
+    if (d.t === 'o') {
+      if (cur == null && d.over) cur = {};
+      if (!isObj(cur)) { r.kept++; return cur; }
+      var h = r.hit;
+      for (k in d.k) { v = back(cur[k], d.k[k], r, blank); if (v === undefined) delete cur[k]; else cur[k] = v; }
+      if (r.hit > h) touch(cur, cur, r);
+      return d.fresh && !Object.keys(cur).length ? undefined : cur;
+    }
+    if (!Array.isArray(cur)) { if (cur == null) cur = []; else { r.kept++; return cur; } }
+    if (d.t === 'l') {
+      d.came.forEach(function (x) { var i = cur.indexOf(x); if (i >= 0) { cur.splice(i, 1); r.hit++; } });
+      d.gone.forEach(function (x) { if (cur.indexOf(x) < 0) { cur.splice(Math.min(d.was.indexOf(x), cur.length), 0, x); r.hit++; } });
+      return cur;
+    }
+    var find = function (id) { for (var i = 0; i < cur.length; i++) if (idOf(cur[i]) === id) return i; return -1; };
+    for (k in d.add) {
+      var i = find(k); if (i < 0) continue;
+      if (r.bin || alike(cur[i], d.add[k])) { cur.splice(i, 1); r.hit++; } else r.kept++;
+    }
+    d.del.forEach(function (x) { if (find(idOf(x)) < 0) { var y = touch(copyOf(x), undefined, r); if (r.bin) r.binned.push(y); cur.splice(slot(cur.map(idOf), d.was, idOf(x)), 0, y); r.hit++; } });
+    for (k in d.ch) { var j = find(k); if (j < 0) r.kept++; else cur[j] = back(cur[j], d.ch[k], r, blank); }
+    if (d.now) {
+      var here = {}, ids = cur.map(idOf); d.now.forEach(function (x) { here[x] = 1; });
+      if (only(ids, here).join() === d.now.join()) {
+        var m = mapIds(cur), want = d.was.filter(function (x) { return here[x]; }), q = 0;
+        ids.forEach(function (id, at) { if (here[id]) cur[at] = m[want[q++]]; }); r.hit++;
+      } else r.kept++;
+    }
+    return cur;
+  }
+  /* where id goes back in `row`: after the nearest one that stood above it, else before the nearest one below */
+  function slot(row, was, id) {
+    var w = was.indexOf(id), i, at;
+    for (i = w - 1; i >= 0; i--) { at = row.indexOf(was[i]); if (at >= 0) return at + 1; }
+    for (i = w + 1; w >= 0 && i < was.length; i++) { at = row.indexOf(was[i]); if (at >= 0) return at; }
+    return row.length;
+  }
+  function backTree(D, t, r) {
+    var F = flat(D.tree), gone = {}, wait = {}, bin = {}, reg = D.sync || {};
+    t.moved.forEach(function (x) { wait[x.id] = 1; });      /* not back in place yet: nothing is put next to these */
+    (D.trash || []).forEach(function (e) { var i = idOf(e); if (i) bin[i] = timeOf(e.node || e); });
+    function row(p) { if (!p) return D.tree; var n = F.m[p].n; return n.children || (n.children = []); }
+    function pull(id) { var l = row(F.m[id].p), i = l.indexOf(F.m[id].n); if (i >= 0) l.splice(i, 1); }
+    function put(id, n, p) {
+      if (p && !F.m[p]) p = '';                          /* its branch is gone: the top level, never nowhere */
+      var l = row(p); l.splice(t.rows[p] ? slot(l.map(function (x) { return wait[x.id] ? '' : String(x.id); }), t.rows[p], id) : l.length, 0, n);
+      F.m[id] = { n: n, p: p }; r.hit++;
+    }
+    function under(id, p) { for (var g = 0; p && g < 999; g++) { if (p === id) return true; p = F.m[p] ? F.m[p].p : ''; } return false; }
+    t.gone.forEach(function (x) {                         /* parents come before their children */
+      if (!F.m[x.id]) { var n = copyOf(x.n); n.children = []; n.at = Math.max(timeOf(n), bin[x.id] || 0, Number((reg['tree|~|' + x.id] || [])[0]) || 0) + 1; gone[x.id] = 1; put(x.id, n, x.p); }
+      else if (x.p && gone[x.p] && !F.m[x.id].p) { var m = F.m[x.id].n; pull(x.id); put(x.id, m, x.p); }   /* kept by the other device, but its branch had gone */
+    });
+    t.moved.forEach(function (x) {
+      var c = F.m[x.id]; delete wait[x.id]; if (!c) { r.kept++; return; }
+      if (c.p === x.p && x.p !== x.to) return;            /* back there already */
+      if (c.p !== x.to || (x.p && !F.m[x.p]) || under(x.id, x.p)) { r.kept++; return; }
+      pull(x.id); put(x.id, c.n, x.p);
+    });
+    Object.keys(t.ch).forEach(function (id) {
+      var c = F.m[id], k, v, noted = r.hit; if (!c) { r.kept++; return; }
+      /* a note is one thing in two fields (plain and formatted): both go back, or neither */
+      var nt = t.ch[id], note = (nt.notes || nt.notesHtml) && ['notes', 'notesHtml'].every(function (q) { return !nt[q] || alike(c.n[q], nt[q].a, true); });
+      for (k in nt) {
+        if ((k === 'notes' || k === 'notesHtml') && !note) { if (k === 'notes' || !nt.notes) r.kept++; continue; }
+        v = back(c.n[k], nt[k], r, true); if (v === undefined) delete c.n[k]; else c.n[k] = v;
+      }
+      if (note && r.hit > noted) c.n.notesAt = Math.max(Number(c.n.notesAt) || 0, timeOf(c.n)) + 1;   /* blanked on purpose (card 46) */
+    });
+    Object.keys(t.came).reverse().forEach(function (id) {  /* children first */
+      var c = F.m[id]; if (!c) return;
+      var l = row(c.p), i = l.indexOf(c.n), kids = c.n.children || [], mine = c.p === t.came[id].p && alike(plain(c.n), t.came[id].n, true);
+      if (i < 0) return;
+      /* what is still under it is not from this change: it takes the place of the branch that goes */
+      l.splice.apply(l, [i, 1].concat(kids)); kids.forEach(function (n) { F.m[String(n.id)].p = c.p; });
+      delete F.m[id]; r.hit++; r.del['tree|~|' + id] = timeOf(c.n) + 1;
+      if (!mine) {                                         /* the other device worked on it: to Deleted, not to nowhere */
+        c.n.children = []; c.n.at = timeOf(c.n) + 1; c.n.clock = D.clock = (Number(D.clock) || 0) + 1;
+        (D.trash || (D.trash = [])).push({ node: c.n, parentId: c.p || null, index: i, deletedAt: new Date().toISOString() });
+      }
+    });
+  }
+
+  function add(before, after) {
+    var e = changeOf(before, after);
+    if (!e) return null;
+    stack.push(e);
+    /* BOARD 27 CARD 2 - what the change WAS, so the Undo tab can list it.
+       Kept in step with `stack` (same push, same shift) so an entry and its
+       description can never drift apart. */
+    notes.push({ what: describe(before, after), at: Date.now() });
+    if (stack.length > MAX) { stack.shift(); notes.shift(); }
+    return e;
+  }
+  function record() {
+    if (restoring) return null;
+    var cur = snap(), e = null;
+    if (cur !== null && prev !== null && cur !== prev) e = add(prev, cur);
+    if (cur !== null) prev = cur;
+    label();
+    return e;
+  }
+  /* the other device's changes have arrived: nobody's to undo here */
+  window.__undoAfter = function () { if (prev !== null && !restoring) prev = snap(); };
 
   /* BOARD 27 CARD 2 - the Undo tab reads THIS, the history that actually exists. */
   window.plannerUndoEntries = function () {
@@ -30777,30 +30953,39 @@ if (r.freq === 'yearly') {
 
   window.plannerUndoAt = function (depth) {
     /* undo everything back to (and including) that entry */
-    var n = stack.length - depth;
-    var ok = false;
-    for (var i = 0; i < n; i++) ok = window.plannerUndo() || ok;
-    return ok;
+    return takeBack(stack.length - depth);
   };
+  window.plannerUndo = function () { return takeBack(1); };
 
-  window.plannerUndo = function () {
-    if (!stack.length) return false;
-    notes.pop();
-    var s = stack.pop();
-    var parsed;
-    try { parsed = JSON.parse(s); } catch (e) { return false; }
+  function takeBack(n) {
+    if (!stack.length || !(n > 0)) return false;
+    try { if (window.stampClocks) window.stampClocks(); } catch (x) {}       /* anything not yet saved here is an edit made now */
+    var D = JSON.parse(snap()), r = { hit: 0, kept: 0, at: 0, del: {}, binned: [] }, k, e;
+    while (n-- > 0 && stack.length) {
+      e = stack.pop(); r.at = Math.max(r.at, Number(notes.pop().at) || 0);
+      if (e.tree) backTree(D, e.tree, r);
+      for (k in e.top) { r.bin = k === 'trash'; D[k] = back(D[k], e.top[k], r); if (D[k] === undefined) delete D[k]; }
+      r.bin = false;
+    }
+    /* what went back into Deleted holds no second copy of a task that has its own row there, or is in the tree */
+    if (r.binned.length) {
+      var own = flat(D.tree).m;
+      (D.trash || []).forEach(function (t) { own[idOf(t)] = 1; });
+      r.binned.forEach(function (t) { (function thin(p) { if (!p || !p.children) return; p.children = p.children.filter(function (c) { return c && !own[c.id]; }); p.children.forEach(thin); })(t.node); });
+    }
     restoring = true;
-    /* 2026-09-15: a task this undo moves back carries the position record it had before the move -
-       stamp it as moved now, or the undone move never reaches the other device */
-    try { if (typeof window.__stampMovedSince === 'function') window.__stampMovedSince(window.Store.data, parsed); } catch (e) {}
-    window.Store.data = parsed;
-    try { window.Store.save(); } catch (e) {}
+    window.Store.data = D;
+    window.__undoing = r;
+    try { if (window.stampClocks) window.stampClocks(); } catch (x) {}
+    window.__undoing = null;
+    try { window.Store.save(); } catch (x) {}
     restoring = false;
     prev = snap();
     label();
-    try { window.renderAll(); } catch (e) {}
+    try { window.renderAll(); } catch (x) {}
+    if (r.kept && window.toast) window.toast(r.hit ? 'Undone. What your other device changed since was kept.' : 'Not undone: your other device changed it since.', 'ok');
     return true;
-  };
+  }
 
   window.plannerUndoDepth = function () { return stack.length; };
 
@@ -30808,8 +30993,20 @@ if (r.freq === 'yearly') {
     var base = window.Store && window.Store.save;
     if (typeof base !== 'function') return false;
     window.Store.save = function () {
-      try { record(); } catch (e) {}
-      return base.apply(this, arguments);
+      if (restoring) return base.apply(this, arguments);
+      var was = prev, made = null;
+      try { made = record(); } catch (e) {}
+      var mid = prev, r = base.apply(this, arguments);
+      /* card 191: the save tidies up after an edit (a habit whose task was deleted goes too): the same change, one entry */
+      try {
+        var end = snap();
+        if (end !== null && prev === mid && end !== mid) {
+          var e = made && made === stack[stack.length - 1] ? changeOf(was, end) : null;
+          if (e) stack[stack.length - 1] = e; else add(mid, end);
+          prev = end; label();
+        }
+      } catch (x) {}
+      return r;
     };
     prev = snap();
     return true;
