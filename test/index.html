@@ -2389,7 +2389,7 @@ aside#treePane { overflow-y: auto; }
 }
 
 /* Dragging an event on the time grid. */
-.tgevent.tgdragging {
+.tgevent.tglift, .tgevent.tgdragging {   /* card 193: tglift = held, not moved yet */
   box-shadow: 0 6px 16px rgba(0,0,0,0.45), 0 0 0 1.5px #4d8bff;   /* card 186 */
   z-index: 60 !important;
   cursor: grabbing;
@@ -7989,7 +7989,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-25 22:28 TEST</span>
+    <span id="buildStamp">build 2026-12-26 23:32 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -12485,7 +12485,8 @@ if(!e.dataTransfer)return;
 var id=e.dataTransfer.getData('application/x-planner-node');
 if(!id)return;
 var rect=c.getBoundingClientRect();
-var time=tgFromY(window.__fbTimeY?window.__fbTimeY(c,e.clientY-rect.top):e.clientY-rect.top);/* card 188 */
+var time=tgFromY(window.__fbTimeY?window.__fbTimeY(c,e.clientY-rect.top,e.clientX):e.clientY-rect.top);/* card 188 */
+var at194=window.__fbAt?window.__fbAt(c,e.clientY-rect.top,e.clientX):null,sid194=at194?at194.id:null;/* card 194 */
 var found=window.findNode(id);
 if(!found||!found.node)return;
 /* 2026-10-04, operator: "I have a weekly routine set up on every Sunday. It should
@@ -12499,7 +12500,7 @@ if(!found||!found.node)return;
 var fromIso179=(found.node.repeat?null:found.node.date)||null;   /* card 179 */
 if (window.__moveOccurrence && window.__moveOccurrence(found.node, c.dataset.iso, time)) {
   window.__treeKeep(found.node);   /* card 189 */
-  if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, c.dataset.iso);
+  if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, c.dataset.iso, sid194);
   Store.save();
   renderAll();
   return;
@@ -12507,7 +12508,7 @@ if (window.__moveOccurrence && window.__moveOccurrence(found.node, c.dataset.iso
 found.node.date=c.dataset.iso;
 found.node.time=time;
 window.__treeKeep(found.node);   /* card 189 */
-if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, c.dataset.iso);   /* card 179: dropped in = inside */
+if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, c.dataset.iso, sid194);   /* card 179: dropped in = inside */
 Store.save();
 renderAll();
 }catch(err){}
@@ -12727,16 +12728,30 @@ renderAll();
 (function () {
   var HOLD = 500, SLOP = 10, wait = null, held = null, down = null, liftedAt = -1e9, glideAt = -1e9;
   var SEL = '.tgevent, .tgchip, .mchip';
-  function finger(e) { return e.pointerType === 'touch' || e.pointerType === 'pen'; }
+  function finger(e) { return e.pointerType === 'touch' || (e.pointerType === 'pen' && navigator.maxTouchPoints > 0); }
   window.__notHeld = function (e) { return finger(e) && !e.__held; };        /* a finger that may still be scrolling */
   function still(e) { if (held !== null && e.cancelable) e.preventDefault(); }
+  /* card 193: the touch itself always says when it ends, to the element it began on. Without this a lost lift left every thumb scroll
+     on the page blocked until a reload, and a swipe then moved a focus session. */
+  var cur = null;                                                            /* the finger that pressed a task: its id, kind and last place */
+  function gone(kind) {
+    var c = cur; drop();
+    if (!c) return;
+    document.dispatchEvent(new PointerEvent(kind, { bubbles: true, cancelable: true, button: 0, pointerId: c.id, pointerType: c.type, isPrimary: true, clientX: c.x, clientY: c.y }));
+    held = down = cur = null;
+  }
+  function lifted(e) {
+    var c = cur, kind = e.type === 'touchend' ? 'pointerup' : 'pointercancel';
+    if (!c || c.type !== 'touch' || (e.touches && e.touches.length)) return;  /* a palm lifted while a pen holds the task says nothing about the pen */
+    setTimeout(function () { if (cur === c) gone(kind); }, 0);                /* the pointer's own event comes first */
+  }
   function drop() { if (wait) { clearTimeout(wait.timer); wait = null; } }
   function pick() {
     var w = wait, t = w && w.target; wait = null;
     if (!w) return;
-    var now = document.elementFromPoint(w.x, w.y), a = t.closest(SEL), b = now && now.closest ? now.closest(SEL) : null;
-    if (!b || a.dataset.nodeId !== b.dataset.nodeId) return;                 /* the calendar moved or was redrawn: only the same task */
-    t = now;
+    function same(x, y) { var n = document.elementFromPoint(x, y), b = n && n.closest ? n.closest(SEL) : null; return b && b.dataset.nodeId === w.node ? n : null; }
+    t = same(w.x, w.y) || same(w.x0, w.y0);                                  /* the calendar moved or was redrawn: only the same task. Card 193: a finger may roll off a thin one */
+    if (!t) return;
     held = w.id;
     var ev = new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: w.x, clientY: w.y, button: 0, buttons: 1,
       pointerId: w.id, pointerType: w.type, isPrimary: true });
@@ -12744,15 +12759,18 @@ renderAll();
     t.dispatchEvent(ev);
   }
   window.addEventListener('pointerdown', function (e) {
-    if (e.__held || e.__fbFwd || !finger(e)) return;
+    if (e.__held || e.__fbFwd || !finger(e) || e.button !== 0) return;
     drop();
+    if (e.isPrimary && cur && cur.id !== e.pointerId && cur.type === e.pointerType) gone('pointercancel');   /* a new first finger: the old one is long gone */
     if (held !== null || !e.isPrimary || !e.target.closest || !e.target.closest(SEL)) return;
-    down = e.pointerId;
+    down = e.pointerId; cur = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY };
+    e.target.addEventListener('touchend', lifted); e.target.addEventListener('touchcancel', lifted);
     e.target.addEventListener('touchmove', still, { passive: false });       /* a redraw takes this element off the page; its touch still comes to it alone */
     if (performance.now() - glideAt < 150) return;                        /* this touch stops a calendar still gliding */
-    wait = { id: e.pointerId, type: e.pointerType, target: e.target, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, timer: setTimeout(pick, HOLD) };
+    wait = { id: e.pointerId, type: e.pointerType, target: e.target, node: e.target.closest(SEL).dataset.nodeId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, timer: setTimeout(pick, HOLD) };
   }, true);
   window.addEventListener('pointermove', function (e) {
+    if (cur && e.pointerId === cur.id) { cur.x = e.clientX; cur.y = e.clientY; }
     if (!wait || e.pointerId !== wait.id) return;
     var dx = e.clientX - wait.x0, dy = e.clientY - wait.y0;
     if (dx * dx + dy * dy > SLOP * SLOP) drop();
@@ -12762,6 +12780,7 @@ renderAll();
     if (wait && e.pointerId === wait.id) drop();
     if (e.pointerId === held) held = null;
     if (e.pointerId === down) down = null;
+    if (cur && e.pointerId === cur.id) cur = null;
   }
   window.addEventListener('pointerup', end, true);
   window.addEventListener('pointercancel', end, true);
@@ -12868,14 +12887,22 @@ renderAll();
     var top = y - col.getBoundingClientRect().top - drag.grabOffset;
     /* card 188: over a session the tasks are not always on their hour lines (they sit clear of its title). The time under the
        task goes by the picture; picked up, it starts from its own time and comes to the picture's within a few steps. */
-    var at = window.__fbAt ? window.__fbAt(col, top) : null, ty = window.__fbTimeY ? window.__fbTimeY(col, top) : top, off = 0;
+    var at = window.__fbAt ? window.__fbAt(col, top, x) : null, ty = window.__fbTimeY ? window.__fbTimeY(col, top, x) : top, off = 0;
     if (drag.off && at && at.id === drag.sess && col.dataset.iso === drag.iso0) off = drag.off * Math.max(0, 1 - Math.abs(top - drag.y0) / (2 * Math.abs(drag.off)));
     ty += off;
     if (at) ty = Math.max(at.lo, Math.min(at.hi, ty));
     if (at && at.id === drag.sess && col.dataset.iso === drag.iso0) ty = top >= drag.y0 ? Math.max(ty, drag.t0) : Math.min(ty, drag.t0);   /* down is never earlier, up never later */
     var m = Math.round((ty / window.TG.HOUR_PX * 60 + window.TG.startHour * 60) / STEP) * STEP;
     m = Math.max(0, Math.min(24 * 60 - 15, m));
-    drag.min = m; drag.to = col;
+    drag.min = m; drag.to = col; drag.sid = at ? at.id : null;
+    if (at && at.side && (at.side.two || drag.two)) {                               /* card 194: sessions side by side - it is drawn over the one it would go into */
+      if (!drag.own) drag.own = [drag.el.style.left, drag.el.style.width, drag.el.style.getPropertyValue('--fb-w')];
+      drag.el.style.left = at.side.x + 'px'; drag.el.style.width = at.side.w + 'px'; drag.el.style.setProperty('--fb-w', at.side.w + 'px');
+    } else if (drag.two) {                             /* picked up from one of two: nothing is beside it here, so the whole width */
+      drag.el.style.left = '0px'; drag.el.style.width = '100%'; drag.el.style.setProperty('--fb-w', '100%');
+    } else if (drag.own) {
+      drag.el.style.left = drag.own[0]; drag.el.style.width = drag.own[1]; drag.el.style.setProperty('--fb-w', drag.own[2]); drag.own = null;
+    }
     if (drag.el.style.transform) drag.el.style.transform = '';   /* card 188: a moved session's shift - it is in the hand now */
     drag.el.style.top = (at && (at.full || off) ? top : minToPx(m - window.TG.startHour * 60)) + 'px';
     tag(true);
@@ -12893,7 +12920,7 @@ renderAll();
   }
   function putBack() {
     if (!drag) return;
-    var moved = drag.moved; drag.el.classList.remove('tgdragging'); drag = null; stop();
+    var moved = drag.moved; drag.el.classList.remove('tgdragging', 'tglift'); drag = null; stop();
     if (moved) { window.__suppressClick = true; setTimeout(function () { window.__suppressClick = false; }, 400); window.renderAll(); }
   }
 
@@ -12910,7 +12937,8 @@ renderAll();
              /* a finger rolls 5-7 px in an ordinary tap: that must open, not move. px before a press becomes a drag */
              slop: e.pointerType === 'mouse' ? (e.target.closest('.actbtn') ? 6 : 4) : (e.target.closest('.actbtn') ? 10 : 8),
              col: ev.closest('.tgcol'), moved: false };
-    if (e.__held) ev.classList.add('tgdragging');      /* card 192: lifted, so it can be seen that it may move now */
+    if (e.__held) ev.classList.add('tglift');          /* card 192: lifted, so it can be seen that it may move now. Card 193: the look only -
+                                                          tgdragging moves a session's task up to 21 px, and a small drag up saved a LATER time */
   });
 
   document.addEventListener('pointermove', function (e) {
@@ -12929,9 +12957,9 @@ renderAll();
         drag.iso0 = drag.col.dataset.iso;
         drag.y0 = drag.el.getBoundingClientRect().top - drag.col.getBoundingClientRect().top;
         drag.t0 = (parseFloat(drag.el.style.top) || 0) + (tr ? parseFloat(tr[1]) : 0);
-        drag.off = drag.t0 - window.__fbTimeY(drag.col, drag.y0);
+        drag.off = drag.t0 - window.__fbTimeY(drag.col, drag.y0, drag.startX);
         if (Math.abs(drag.off) < 1) drag.off = 0;
-        var at0 = window.__fbAt(drag.col, drag.y0); drag.sess = at0 ? at0.id : null;   /* only over the session it came from */
+        var at0 = window.__fbAt(drag.col, drag.y0, drag.startX); drag.sess = at0 ? at0.id : null; drag.two = !!(at0 && at0.side && at0.side.two && drag.el.getAttribute('data-fb-in') === at0.id);   /* only over the session it came from */
       }
       drag.el.classList.add('tgdragging');
       document.body.classList.add('tg-moving');
@@ -12953,13 +12981,13 @@ renderAll();
     if (drag.moved) noClick();
     if (drag.moved && drag.out) { putBack(); return; }
     var d = drag; drag = null; stop();
-    d.el.classList.remove('tgdragging');
+    d.el.classList.remove('tgdragging', 'tglift');
     try { d.el.releasePointerCapture(e.pointerId); } catch (err) {}
     if (!d.moved) return;
     window.__suppressClick = true;
     setTimeout(function () { window.__suppressClick = false; }, 400);
     var col = d.to || d.col, found = window.findNode(d.id);
-    if (!col || !found || !found.node) { window.renderAll(); return; }
+    if (!col || !found || !found.node || !(d.min >= 0)) { window.renderAll(); return; }   /* card 193: no time was ever shown */
     var newTime = hhmm(d.min);
     /* CARD 45: a real mouse drag reaches HERE, not the HTML5 drop handler. Writing
        node.date re-anchors the whole repeat and the rule then pins the item back to
@@ -12972,7 +13000,7 @@ renderAll();
       found.node.date = col.dataset.iso;
       found.node.time = newTime;
     }
-    if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, col.dataset.iso);   /* card 179: dropped in = inside */
+    if (window.__fbSeal) window.__fbSeal(found.node, fromIso179, col.dataset.iso, d.sid);   /* card 179: dropped in = inside */
     window.__treeKeep(found.node);   /* card 189 */
     window.Store.save();
     window.renderAll();
@@ -13068,7 +13096,7 @@ renderAll();
       if (!col) return;
       /* CARD 45, the grid half of the same defect. */
       var rect = col.getBoundingClientRect();
-      var t51 = window.tgFromY(window.__fbTimeY ? window.__fbTimeY(col, e.clientY - rect.top) : e.clientY - rect.top);   /* card 188 */
+      var t51 = window.tgFromY(window.__fbTimeY ? window.__fbTimeY(col, e.clientY - rect.top, e.clientX) : e.clientY - rect.top);   /* card 188 */
       if (!(window.__moveOccurrence &&
             window.__moveOccurrence(found.node, col.dataset.iso, t51))) {
         found.node.date = col.dataset.iso;
@@ -42060,15 +42088,17 @@ body[data-fb="on"] .fb-band { display: block; }
   }
   /* a task DROPPED by the operator (calendar drag, list drag, the conflict menu's "Move to the session"): inside the session
      it landed in, out of any it left */
-  window.__fbSeal = function (n, fromIso, toIso) {
+  window.__fbSeal = function (n, fromIso, toIso, sid) {   /* card 194: sid = the session it was let go over */
     try {
       if (!n || !toIso) return;
-      var m = (n.fbIn && typeof n.fbIn === 'object') ? n.fbIn : null;
+      var m = (n.fbIn && typeof n.fbIn === 'object') ? n.fbIn : null, had = (fbSealOf(n, fromIso || toIso) || {}).s;
       if (m) { if (fromIso) delete m[fromIso]; delete m[toIso]; }
       fbDurDrop(n, fromIso); fbDurDrop(n, toIso);              /* card 180: dropped by hand - its own length again */
       var st = carryStart(n, toIso), o = null;
-      if (st !== null && isOn()) o = carryOwner(st, toIso, null, null);
-      if (o && sessionSnoozed(o, toIso)) o = null;
+      if (st !== null && isOn()) (store() || []).forEach(function (b) {   /* card 194: that one; else the one it was in; else the first */
+        if (!b || !appliesTo(b, toIso) || sessionSnoozed(b, toIso) || st < toMin(b.from) || st >= toMin(b.to)) return;
+        if (!o || b.id === sid || (b.id === had && o.id !== sid)) o = b;
+      });
       if (o) { if (!m) m = n.fbIn = {}; m[toIso] = { s: o.id, t: fromMin(st) }; }
       else if (m && m['*']) m[toIso] = { s: null };            /* a weekly task dragged out of its session that day */
       if (n.fbIn && typeof n.fbIn === 'object' && !Object.keys(n.fbIn).length) delete n.fbIn;
@@ -42459,13 +42489,8 @@ body[data-fb="on"] .fb-band { display: block; }
   }
   function moveSessionDay(bl, fromIso, toIso, was, now, shown, keep, keepDone) {   /* card 169: shown, keep; card 172: keepDone */
     var list = store() || [], i;
-    for (i = 0; i < list.length; i++) {
-      var o = list[i];
-      if (o === bl || !appliesTo(o, toIso)) continue;
-      if (overlaps(now, o)) return o;                       /* refused: runs into o */
-    }
-    /* a repeating session's own occurrence on the target day sits at its old hours */
-    if (!bl.date && appliesTo(bl, toIso) && overlaps(now, was)) return bl;
+    /* card 194, operator 2026-12-26: "if that ever occurs, they could be side by side". It used to be refused ("No room")
+       when another session had those hours; now it lands there and fbLanes() draws them beside each other. */
     var mem = carryMembers(bl, fromIso, was), map = shown || carryMap(was, now), shift = dayDiff(fromIso, toIso);   /* card 169 */
     var sealOf = {}, sq;                                    /* card 179: who each member belongs to, before anything moves */
     for (sq = 0; sq < mem.length; sq++) sealOf[mem[sq].n.id] = (fbSealOf(mem[sq].n, fromIso) || {}).s || bl.id;
@@ -42597,13 +42622,9 @@ body[data-fb="on"] .fb-band { display: block; }
   function snoozeSession(bl, iso, hhmm) {
     bl = liveSession(bl);
     if (!bl || !hhmm) return;
-    /* card 175: "it suppose to snooze the box and everything in it". A second session at the same hours that day (a
-       duplicate, or a weekly one plus a one-off) is drawn under this one and looks like the same box - it sleeps too. */
-    var list = store() || [], stack = [bl], i, k;
-    for (i = 0; i < list.length; i++) {
-      var o = list[i];
-      if (o && o !== bl && appliesTo(o, iso) && overlaps(o, bl)) stack.push(o);
-    }
+    /* card 175 also put to sleep a second session at the same hours, because it was drawn UNDER this one and looked like
+       the same box. Card 194: it stands beside it now, so only the box you pressed sleeps, with everything in it. */
+    var stack = [bl], i, k;
     for (k = 0; k < stack.length; k++) {
       var sb = stack[k], mem = carryMembers(sb, iso, { from: sb.from, to: sb.to });
       for (i = 0; i < mem.length; i++) {
@@ -42619,12 +42640,7 @@ body[data-fb="on"] .fb-band { display: block; }
     bl = liveSession(bl);                    /* card 174 */
     if (!bl || !iso || !toIso || toIso === iso) return;
     var was = { from: bl.from, to: bl.to };
-    var clash = moveSessionDay(bl, iso, toIso, was, was, null, null, true);   /* keepDone is 8th since card 169 */
-    if (clash) {
-      fbHint('No room \u2014 that runs into ' + describeSession(clash) + ' on that day',
-             (anchor && anchor.isConnected) ? anchor : liveBand(bl.id));
-      return;
-    }
+    moveSessionDay(bl, iso, toIso, was, was, null, null, true);   /* keepDone is 8th since card 169 */
     save(); redrawAll();
   }
   function openSessionMenu(bl, iso, btn) {
@@ -42840,16 +42856,11 @@ body[data-fb="on"] .fb-band { display: block; }
     }
     return { sessions: ss, tasks: asleepTasks(held) };   /* a session's own tasks are counted under it, not listed twice */
   }
-  /* wake a session NOW, with every task it put to sleep - and the sessions stacked on the same spot that day, which its
-     snooze put to sleep too (card 175), so the box you see comes back whole */
+  /* wake a session NOW, with every task it put to sleep (card 194: that one - sessions no longer sleep in stacks) */
   function wakeSession(bl) {
     bl = liveSession(bl);
     if (!bl || !bl.snooze) return;
-    var iso = snoozeDay(bl), list = store() || [], stack = [bl], i, k;
-    for (i = 0; i < list.length; i++) {
-      var o = list[i];
-      if (o && o !== bl && sessionSnoozed(o, iso) && appliesTo(o, iso) && overlaps(o, bl)) stack.push(o);
-    }
+    var stack = [bl], i, k;
     for (k = 0; k < stack.length; k++) {
       var m = asleepMembers(stack[k]);
       for (i = 0; i < m.length; i++) if (window.__snoozeClear) window.__snoozeClear(m[i].id);
@@ -43016,7 +43027,7 @@ body[data-fb="on"] .fb-band { display: block; }
          replaces the objects, and the answer wrote to the old ones (lost) or moved the session without its tasks */
       var live = byIdFb(bl.id);
       var dest = (target === bl || target === live) ? live : target;
-      var lst = store() || [], q, clash = null;
+      var lst = store() || [];
       /* v6: "Just" made a copy for that day just now - only that one may be taken back (one already there - an Until
          alarm, the other device's own "Just" - stays) */
       function unmake() { if (dest && dest !== live && !(me.known && me.known[dest.id])) { var ix = lst.indexOf(dest); if (ix !== -1) lst.splice(ix, 1); } }
@@ -43024,17 +43035,6 @@ body[data-fb="on"] .fb-band { display: block; }
       if (!live || live.from !== was.from || live.to !== was.to || (dest !== live && me.known && me.known[dest.id])) {
         unmake(); redrawAll();
         fbHint('This session was changed meanwhile \u2014 your move was not saved', bandOn(bl.id, iso));
-        return;
-      }
-      for (q = 0; q < lst.length; q++) {             /* v5: nothing may run into the new hours on that day */
-        var o = lst[q];
-        if (!o || o === dest || o.id === bl.id || o.id === dest.id) continue;
-        if (!sameWhen(o, dest, iso)) continue;
-        if (overlaps(now, o)) { clash = o; break; }
-      }
-      if (clash) {
-        unmake(); redrawAll();
-        fbHint('No room \u2014 that runs into ' + describeSession(clash), bandOn(bl.id, iso));   /* v6: at the session */
         return;
       }
       /* its tasks: worked out again from the data as it is now, keeping only those still where they were when it was let
@@ -43335,15 +43335,6 @@ body[data-fb="on"] .fb-band { display: block; }
   /* Say why a change was refused. In the panel when it is open, otherwise as a note
      beside whatever was being dragged. Clamped to the window - a note that opens off
      screen is the same as no note at all. */
-  function describeSession(o) {
-    var nm = String(o.name || '').trim();
-    var when = o.from + '\u2013' + o.to;
-    /* every session is named "Focus" until you rename it, so leading with the name is
-       useless and reads like a mode. Lead with the hours; add the name only when it
-       actually distinguishes anything. */
-    if (nm && nm.toLowerCase() !== 'focus') return '\u201c' + nm + '\u201d (' + when + ')';
-    return 'the ' + when + ' session';
-  }
   var hintTimer = null;
   function fbHint(msg, anchorEl, atY) {
     var pop = document.querySelector('.fb-pop');
@@ -44190,6 +44181,7 @@ body[data-fb="on"] .fb-band { display: block; }
   function wireMove(band, bl) {
     band.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || inGrip(e.target)) return;
+      if (window.__notHeld(e)) return;       /* card 193: a finger scrolls; with two of them the session jumped hours */
       var startY = e.clientY, startX = e.clientX, moved = false;
       var startCol = band.closest ? band.closest('.tgcol') : null;
       var inWeek = !!(startCol && startCol.closest && startCol.closest('#weekGrid'));
@@ -44289,6 +44281,10 @@ body[data-fb="on"] .fb-band { display: block; }
         if (bb) {
           var by = (toMin(cur.from) - toMin(shownHours(bl, dayIso).from)) / 60 * HOUR;
           bb.style.transform = (dxCol || by) ? 'translate(' + dxCol + 'px,' + by + 'px)' : '';
+          if (by && !dxCol) {                        /* card 194 */
+            var lastB = bb; while (lastB.nextElementSibling && lastB.nextElementSibling.classList.contains('fb-band')) lastB = lastB.nextElementSibling;
+            if (lastB !== bb) col.insertBefore(bb, lastB.nextSibling);
+          }
           bb.style.zIndex = dxCol ? '4' : '';   /* under its tasks (5), as at rest */
           /* card 169: the closed hand on the band actually being dragged - liveBand() is the hidden Day-view band */
           if (dragging && String(bb.className).indexOf('fb-dragging') === -1) bb.className += ' fb-dragging';
@@ -44456,18 +44452,7 @@ body[data-fb="on"] .fb-band { display: block; }
            session's other days used to follow (and jump back at a crossing, or when "Just <day>" was chosen), and a save
            or a sync in the middle of a drag stored hours nobody had chosen. */
         if (trial.from !== cur.from) {
-          var list = store() || [], i, clash = null;
-          for (i = 0; i < list.length; i++) {
-            if (list[i] === bl || list[i].id === bl.id) continue;   /* v5: itself, even after a sync replaced it */
-            if (!sameWhen(list[i], bl, dayIso)) continue;
-            if (overlaps(trial, list[i])) { clash = list[i]; break; }
-          }
-          if (clash) {   /* card 169: the hint at the session (liveBand() is the hidden Day-view band - top-left corner) */
-            fbHint('No room \u2014 that runs into ' + describeSession(clash),
-                   (startHere() && startHere().querySelector('.fb-band[data-fb="' + bl.id + '"]')) || liveBand(bl.id), ev.clientY);
-          } else {
-            cur = trial;
-          }
+          cur = trial;                     /* card 194: over another session too - they stand side by side */
         }
         if (cur.from !== base.from) awayNow();
         carryShow();
@@ -44488,7 +44473,7 @@ body[data-fb="on"] .fb-band { display: block; }
            a click away gives up an open question) */
         if (!moved || !carriedAway) return;
         eatGestureClick();                 /* card 169: this drag's own click is not a click on anything */
-        var atY = (ev && typeof ev.clientY === 'number') ? ev.clientY : null;   /* v5: hints next to the pointer */
+        var atY = (ev && typeof ev.clientY === 'number') ? ev.clientY : null;
         var shiftT = shiftNow(), total = mapNow();   /* card 169: where its tasks were shown - they land there */
         if (toIso) {                       /* card 159: dropped on another day */
           var now0 = { from: cur.from, to: cur.to };   /* card 169: the hours it was carried at */
@@ -44501,30 +44486,12 @@ body[data-fb="on"] .fb-band { display: block; }
             fbHint('This session was changed meanwhile \u2014 your move was not saved', bandOn(bl.id, dayIso), atY);
             return;
           }
-          var clash = moveSessionDay(blD, dayIso, toIso, was, now0, total,
-                                     pq ? function (it) { return pendHolds(pq, it.n.id, it.start); } : null);   /* v6 */
-          if (clash) {
-            backToBefore();
-            fbHint('No room \u2014 that runs into ' + describeSession(clash) + ' on that day',
-                   (startHere() && startHere().querySelector('.fb-band[data-fb="' + bl.id + '"]')) || liveBand(bl.id), atY);
-            return;
-          }
+          moveSessionDay(blD, dayIso, toIso, was, now0, total,
+                         pq ? function (it) { return pendHolds(pq, it.n.id, it.start); } : null);   /* v6 */
           if (pq && fbPend === pq) fbPend = null;      /* card 169: its question is settled - this day became a one-off */
           save(); paint();
           if (window.renderAll) window.renderAll();
           return;
-        }
-        if (cur.from !== was.from || cur.to !== was.to) {   /* card 159b: the start day's check, always (card 169: carried hours) */
-          var lst = store() || [], q2;
-          for (q2 = 0; q2 < lst.length; q2++) {
-            if (lst[q2] === bl || lst[q2].id === bl.id || !sameWhen(lst[q2], bl, dayIso)) continue;
-            if (overlaps({ from: cur.from, to: cur.to }, lst[q2])) {
-              backToBefore();
-              fbHint('No room \u2014 that runs into ' + describeSession(lst[q2]),
-                     (startHere() && startHere().querySelector('.fb-band[data-fb="' + bl.id + '"]')) || liveBand(bl.id), atY);
-              return;
-            }
-          }
         }
         /* 2026-09-18, operator: "if I'm on the weekly and I try to change the timing on
            one of the sessions, it does not allow me to change only that day, it changes
@@ -44565,6 +44532,7 @@ body[data-fb="on"] .fb-band { display: block; }
 
   function wireGrip(grip, bl, key) {
     grip.addEventListener('pointerdown', function (e) {
+      if (window.__notHeld(e) && !e.__fbFwd) return;   /* card 193 */
       e.preventDefault();
       e.stopPropagation();
       /* card 169: a press on an edge does what a press anywhere else does - whatever had the keyboard lets go of it (Space on
@@ -44664,16 +44632,6 @@ body[data-fb="on"] .fb-band { display: block; }
           fbHint(key === 'to' ? 'The end has to stay after the start'
                               : 'The start has to stay before the end', gAnchor(), ev.clientY);
           return;
-        }
-        var list = store() || [], i;
-        for (i = 0; i < list.length; i++) {
-          if (list[i] === bl || list[i].id === bl.id) continue;   /* v5: itself, even after a sync replaced it */
-          if (!sameWhen(list[i], bl, dayIso)) continue;
-          if (overlaps(trial, list[i])) {
-            fbHint('No room \u2014 that runs into ' + describeSession(list[i]),
-                 gAnchor(), ev.clientY);                 /* v5: next to the pointer, not over the page header */
-            return;
-          }
         }
         mine.now = { from: trial.from, to: trial.to };
         mine.map = shiftMap(was, mine.now, shift0);      /* v5: its tasks kept inside the hours it is pulled to */
@@ -44797,6 +44755,29 @@ body[data-fb="on"] .fb-band { display: block; }
     }
     return out;
   }
+  /* card 194: the sessions of a day that share hours, as drawn -> groups; in each, a lane per session, the earlier one to the
+     left. A session alone is a group of one, drawn as before. Tasks no session holds stand to the right of the group. */
+  var FB_GAP = 3;                                    /* px between two sessions side by side */
+  function fbGroups(col) {
+    var bands = [].slice.call(col.querySelectorAll('.fb-band')), out = [], g = null, order = {}, l = store() || [], i;
+    for (i = 0; i < l.length; i++) if (l[i]) order[l[i].id] = i;
+    var a = bands.map(function (b) { var t = parseFloat(b.style.top) || 0; return { el: b, t: t, b: t + (parseFloat(b.style.height) || 0), i: order[b.getAttribute('data-fb')] || 0 }; });
+    a.sort(function (x, y) { return (x.t - y.t) || (y.b - x.b) || (x.i - y.i); });
+    for (i = 0; i < a.length; i++) {
+      if (!g || a[i].t >= g.end - 1.5) { g = { m: [], end: 0 }; out.push(g); }
+      g.m.push(a[i]); g.end = Math.max(g.end, a[i].b);
+    }
+    for (i = 0; i < out.length; i++) out[i].n = layLanes(out[i].m.map(function (x) { x.b -= 1; return x; }));
+    return out;
+  }
+  function grpOthers(col, g) {
+    var out = [], seen = [], i, j, o;
+    for (i = 0; i < g.m.length; i++) {
+      o = layOthers(col, g.m[i].el);
+      for (j = 0; j < o.length; j++) if (seen.indexOf(o[j].el) === -1) { seen.push(o[j].el); out.push(o[j]); }
+    }
+    return out;
+  }
   function fbLayout() {
     var cols = document.querySelectorAll('.tgcol'), P = ((window.TG && window.TG.HOUR_PX) || 60) / 60, c;
     for (c = 0; c < cols.length; c++) {
@@ -44805,6 +44786,10 @@ body[data-fb="on"] .fb-band { display: block; }
       if (!iso || !bands.length) continue;
       var chips = col.querySelectorAll('.tgevent.fb-inside'), pend = (fbPend && fbPend.iso === iso) ? fbPend : null;
       var fit = pend ? pendFit(pend) : null;
+      fbGroups(col).forEach(function (g) {           /* card 194: the width each session has */
+        var tot = g.n + layLanes(grpOthers(col, g));
+        g.m.forEach(function (x) { x.el.__tot = tot; });
+      });
       for (b = 0; b < bands.length; b++) layBand(col, iso, bands[b], chips, pend, fit, P);
     }
   }
@@ -44842,7 +44827,7 @@ body[data-fb="on"] .fb-band { display: block; }
     var T = 21, F = 13, ncol = 1, xs = false, n = its.length;
     if (H - T - F < 15 * lines) { T = 13; F = 5; band.classList.add('fb-sm'); }
     if (H - T - F < LAY_MIN) { T = 1; F = 1; xs = true; band.classList.remove('fb-sm'); band.classList.add('fb-xs'); }
-    var avail = H - T - F, W = (col.clientWidth || 152) / (layLanes(layOthers(col, band)) + 1) * (xs ? .66 : 1);
+    var avail = H - T - F, W = (col.clientWidth || 152) / (band.__tot || 1) * (xs ? .66 : 1);
     if (LAY_MIN * lines > avail && n > 1) {          /* still too many: side by side - as many as read best in this width */
       var best = -1, k;
       for (k = 1; k <= n; k++) {
@@ -44913,17 +44898,26 @@ body[data-fb="on"] .fb-band { display: block; }
   }
   /* A task held over a session: which time is under it? One with room: the hour lines, as anywhere. A full one: by the
      picture, because its tasks are not on the hour lines. __fbAt: the session's own hours there (heights), or null. */
-  function layAt(col, y) {
-    var ms = (col && col.__fbMap) || [], i;
-    for (i = 0; i < ms.length; i++) if (y >= ms[i].top && y < ms[i].top + ms[i].H) return ms[i];
-    return null;
+  function layAt(col, y, x) {                        /* card 194: x (on the page) picks between sessions side by side */
+    var ms = (col && col.__fbMap) || [], i, best = null, bd = Infinity;
+    for (i = 0; i < ms.length; i++) {
+      if (y < ms[i].top || y >= ms[i].top + ms[i].H) continue;
+      if (typeof x !== 'number') return ms[i];
+      var b = col.querySelector('.fb-band[data-fb="' + ms[i].id + '"]'), r = b && b.getBoundingClientRect();
+      var d = !r ? 1e6 : (x < r.left ? r.left - x : (x > r.right ? x - r.right : 0));
+      if (d < bd) { bd = d; best = ms[i]; }
+    }
+    return best;
   }
-  window.__fbAt = function (col, y) {
-    var m = layAt(col, y);
-    return m ? { id: m.id, lo: m.top, hi: m.top + (m.to - 5 - m.from) * m.P, full: !!m.pts } : null;
+  window.__fbAt = function (col, y, x) {
+    var m = layAt(col, y, x), b, r, c;
+    if (!m) return null;
+    b = col.querySelector('.fb-band[data-fb="' + m.id + '"]');
+    if (b && b.__tot > 1) { r = b.getBoundingClientRect(); c = col.getBoundingClientRect(); }
+    return { id: m.id, lo: m.top, hi: m.top + (m.to - 5 - m.from) * m.P, full: !!m.pts, side: r ? { x: r.left - c.left, w: r.width, two: !!b.__side } : null };
   };
-  window.__fbTimeY = function (col, y) {             /* a height in the day's column -> the height of its time on the hour lines */
-    var m = layAt(col, y), p = m && m.pts, r, t, k;
+  window.__fbTimeY = function (col, y, x) {             /* a height in the day's column -> the height of its time on the hour lines */
+    var m = layAt(col, y, x), p = m && m.pts, r, t, k;
     if (!p) return y;
     r = y - m.top; t = p[p.length - 1][0];
     if (r < p[0][1]) t = p[0][0];
@@ -44958,32 +44952,37 @@ body[data-fb="on"] .fb-band { display: block; }
      session's own tasks share the session's lane. One owner for these positions: it runs after every marking. */
   function fbLanes() {
     var moving = document.body.classList.contains('fb-moving');   /* a session being carried: only its own tasks' places in it */
-    var cols = document.querySelectorAll('.tgcol'), c, bi, q, i2;
+    var cols = document.querySelectorAll('.tgcol'), c, gi, bi, q, i2;
     for (c = 0; c < cols.length; c++) {
       var col = cols[c], bands = col.querySelectorAll('.fb-band');
       if (!bands.length) continue;
       var chips = col.querySelectorAll('.tgevent.fb-inside');
-      for (bi = 0; bi < bands.length; bi++) {
-        var band = bands[bi], bid = band.getAttribute('data-fb'), lay = band.__lay || { cols: false, xs: false };
-        if (!moving) { band.style.left = ''; band.style.right = ''; band.style.width = ''; }
-        var others = moving ? [] : layOthers(col, band), k = layLanes(others), share = 100 / (k + 1), x0 = lay.xs ? share * .34 : 0;
-        if (k) {
-          band.style.left = '0'; band.style.right = 'auto'; band.style.width = share + '%';
-          for (i2 = 0; i2 < others.length; i2++) {
-            var o = others[i2].el;
-            if (!o.hasAttribute('data-l0')) { o.setAttribute('data-l0', o.style.left); o.setAttribute('data-w0', o.style.width); }
-            o.classList.add('fb-lane');
-            o.style.left = (share * (1 + others[i2].lane)) + '%'; o.style.width = share + '%';
-          }
+      var grps = fbGroups(col), placed = [];
+      for (gi = 0; gi < grps.length; gi++) {
+        var g = grps[gi], others = moving ? [] : grpOthers(col, g), k = layLanes(others), tot = g.n + k, share = 100 / tot;
+        for (i2 = 0; i2 < others.length; i2++) {
+          var o = others[i2].el, ol = share * (g.n + others[i2].lane);
+          if (placed.indexOf(o) !== -1 && parseFloat(o.style.left) >= ol) continue;   /* it reaches from one group into the next: clear of both */
+          placed.push(o);
+          if (!o.hasAttribute('data-l0')) { o.setAttribute('data-l0', o.style.left); o.setAttribute('data-w0', o.style.width); }
+          o.classList.add('fb-lane');
+          o.style.left = ol + '%'; o.style.width = share + '%';
         }
-        for (q = 0; q < chips.length; q++) {
-          var me = chips[q], gc = me.__fbCol || [0, 1], w = (share - x0) / gc[1];
-          if (me.getAttribute('data-fb-in') !== bid || me.classList.contains('tgdragging')) continue;
-          if (!me.hasAttribute('data-l0')) { me.setAttribute('data-l0', me.style.left); me.setAttribute('data-w0', me.style.width); }
-          me.classList.add('fb-lane');
-          me.style.left = 'calc(' + (x0 + w * gc[0]) + '% - ' + (gc[0] * 6 / gc[1]) + 'px)';   /* 6 px from its edges and between them (card 171) */
-          me.style.width = w + '%';
-          me.style.setProperty('--fb-w', 'calc(' + w + '% + ' + (6 - 6 / gc[1]) + 'px)');
+        for (bi = 0; bi < g.m.length; bi++) {
+          var band = g.m[bi].el, ln = g.m[bi].lane, bid = band.getAttribute('data-fb'), lay = band.__lay || { cols: false, xs: false };
+          var x1 = share * ln, x0 = lay.xs ? share * .34 : 0, gap = ln < g.n - 1 ? FB_GAP : 0;
+          band.__side = g.n > 1;
+          if (!moving) { band.style.left = ''; band.style.right = ''; band.style.width = ''; }
+          if (tot > 1) { band.style.left = ln ? x1 + '%' : '0'; band.style.right = 'auto'; band.style.width = gap ? 'calc(' + share + '% - ' + gap + 'px)' : share + '%'; }
+          for (q = 0; q < chips.length; q++) {
+            var me = chips[q], gc = me.__fbCol || [0, 1], w = (share - x0) / gc[1];
+            if (me.getAttribute('data-fb-in') !== bid || me.classList.contains('tgdragging')) continue;
+            if (!me.hasAttribute('data-l0')) { me.setAttribute('data-l0', me.style.left); me.setAttribute('data-w0', me.style.width); }
+            me.classList.add('fb-lane');
+            me.style.left = 'calc(' + (x1 + x0 + w * gc[0]) + '% - ' + (gc[0] * (6 + gap) / gc[1]) + 'px)';   /* 6 px from its edges and between them (card 171) */
+            me.style.width = w + '%';
+            me.style.setProperty('--fb-w', 'calc(' + w + '% + ' + (6 - (6 + gap) / gc[1]) + 'px)');
+          }
         }
       }
     }
@@ -45018,11 +45017,14 @@ body[data-fb="on"] .fb-band { display: block; }
         var st = toMin(f.node.time);
         var cs0 = (fbPend && iso === fbPend.iso) ? carryStart(f.node, iso) : null;   /* card 169 (v5: unless moved by hand since) */
         if (cs0 !== null && pendHolds(fbPend, id, cs0)) st = pendMap(fbPend)(cs0);
-        var j;
-        for (j = 0; j < list.length; j++) {
-          var bl = list[j];
+        var j, inId = el.getAttribute('data-fb-in'), on = [];
+        for (j = 0; j < list.length; j++) if (list[j] && appliesTo(list[j], iso) && !sessionSnoozed(list[j], iso)) on.push(list[j]);
+        /* card 194: inside a session - only that one judges it; beside them - it is fine when any of them owns it */
+        if (inId) on = on.filter(function (b) { return b.id === inId; });
+        else if (on.some(function (b) { var h2 = shownHours(b, iso); return b.branchId && st >= toMin(h2.from) && st < toMin(h2.to) && fbMembers(b)[id]; })) return;
+        for (j = 0; j < on.length; j++) {
+          var bl = on[j];
           if (!bl.branchId) continue;             /* owns nothing, flags nothing */
-          if (!appliesTo(bl, iso)) continue;
           var hh = shownHours(bl, iso);           /* card 169: the hours drawn */
           if (st < toMin(hh.from) || st >= toMin(hh.to)) continue;
           /* a curated session shows ONLY what was ticked, so anything else in
@@ -45099,11 +45101,11 @@ body[data-fb="on"] .fb-band { display: block; }
     return null;
   }
 
-  function moveTo(nodeId, time, iso) {
+  function moveTo(nodeId, time, iso, sid) {
     var f = window.findNode ? window.findNode(nodeId) : null;
     if (!f || !f.node || !time) return;
     f.node.time = time;
-    if (iso && window.__fbSeal) window.__fbSeal(f.node, iso, iso);   /* card 179: chosen from the menu = put there */
+    if (iso && window.__fbSeal) window.__fbSeal(f.node, iso, iso, sid);   /* card 179: chosen from the menu = put there */
     save();
     if (window.renderAll) window.renderAll();
     if (window.toast) window.toast('Moved to ' + time, 'ok');
@@ -45142,7 +45144,7 @@ body[data-fb="on"] .fb-band { display: block; }
       var slot = firstFreeIn(target, iso, nodeId);
       line('Move to the ' + (branchOf(target.branchId) ? branchOf(target.branchId).title : 'right')
            + ' session' + (slot ? ' — ' + slot : ' (full)'), true,
-           slot ? function () { moveTo(nodeId, slot, iso); } : null);
+           slot ? function () { moveTo(nodeId, slot, iso, target.id); } : null);
     }
     var out = firstFreeOutside(iso, nodeId);
     line('Move to the next free hour' + (out ? ' — ' + out : ''), false,
@@ -45446,19 +45448,6 @@ body[data-fb="on"] .fb-band { display: block; }
           return;
         }
         var dIso = bl.date || window.__fbEditorIso || window.selectedDate;   /* fix F */
-        var list = store() || [], i;
-        for (i = 0; i < list.length; i++) {
-          if (list[i] === bl) continue;
-          if (!sameWhen(list[i], bl, dIso)) continue;
-          /* CARD 169 (fourth and fifth reviews): a dragged copy waiting on its "Just / Every week" question is drawn at hours
-             it does not have yet - this dial may run into neither those nor its saved ones, whichever the answer is */
-          var pw = (fbPend && fbPend.bl.id === list[i].id && fbPend.iso === dIso) ? fbPend.now : null;
-          if (overlaps(trial, list[i]) || (pw && overlaps(trial, pw))) {
-            fbHint('No room \u2014 that runs into ' + describeSession((pw && overlaps(trial, pw) && !overlaps(trial, list[i]))
-                   ? { name: list[i].name, from: pw.from, to: pw.to } : list[i]));
-            return;
-          }
-        }
         if (v === bl[key]) { return; }
         /* CARD 169: and only once this change goes ahead - this session's own drag question is given up first (the panel
            works from the saved hours; the copy used to stay drawn an hour off), and so is any other when this dial will ask
