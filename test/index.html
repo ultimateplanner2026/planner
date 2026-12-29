@@ -270,10 +270,9 @@ window.__settleThenIdle = function (fn, idleMs) {
   </script>
   <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAABiklEQVR42u3asQnAIBBAUYcIFhks02VNJZ0OoCCxMZIHv73meN1dOOIpdQtWIDgEh+AQHIJDcAgOwSE4BIcEh+AQHIJDcAgOwSE4BIfgkOAQHIJDcAgOwSE4BIfgEBwSHIJDcAgOwSE4BIfgEByCQ3BIcAgOwSE4BIfgEByCQ3AIjldddxnWTqX8aCI4BIfggAMOOOCAAw444IADDjjggAMOOOCAQ7vjkMOb4JDgEByCQ3AIDsEhOASH4BAcEhyCQ3AIDsEhOASH4PCc7MEYDjjggAMOOOCAAw444IADDjjggAMOOOCAAw444JDDmwSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA7BITgEh+BY3z+fk+GAAw444IADDjjggAMOOOCAAw444IADDjjggAMOOOTwJjgEh+AQHLYgOASH4BAcgkNwCA7BITgEhwSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA7BITgEh+AQHILDCgSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA59qgqNwmxOXaCNcwAAAABJRU5ErkJggg==">
   <link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CAIAAACyr5FlAAABiklEQVR42u3asQnAIBBAUYcIFhks02VNJZ0OoCCxMZIHv73meN1dOOIpdQtWIDgEh+AQHIJDcAgOwSE4BIcEh+AQHIJDcAgOwSE4BIfgkOAQHIJDcAgOwSE4BIfgEBwSHIJDcAgOwSE4BIfgEByCQ3BIcAgOwSE4BIfgEByCQ3AIjldddxnWTqX8aCI4BIfggAMOOOCAAw444IADDjjggAMOOOCAQ7vjkMOb4JDgEByCQ3AIDsEhOASH4BAcEhyCQ3AIDsEhOASH4PCc7MEYDjjggAMOOOCAAw444IADDjjggAMOOOCAAw444JDDmwSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA7BITgEh+BY3z+fk+GAAw444IADDjjggAMOOOCAAw444IADDjjggAMOOOTwJjgEh+AQHLYgOASH4BAcgkNwCA7BITgEhwSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA7BITgEh+AQHILDCgSH4BAcgkNwCA7BITgEh+CQ4BAcgkNwCA59qgqNwmxOXaCNcwAAAABJRU5ErkJggg==">
-  <!-- Deliberately NO <link rel="manifest">. iOS ignores the web manifest for
-       Add to Home Screen, and Chrome refuses a data: URI manifest for install
-       eligibility - so inlining one would be dead weight that reads as working.
-       Android install would need a second file, which breaks single-file. -->
+  <!-- CARD 148: a real file next to this page. The iPhone reads it when the icon is added, and only an app that has
+       one may receive alerts. Its colours are the theme-color above, so the clock bar of card 166 stays as it is. -->
+  <link rel="manifest" href="manifest.webmanifest">
   <style>
 /* ============================================================
    Planner — stylesheet part A
@@ -7989,7 +7988,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-26 23:32 TEST</span>
+    <span id="buildStamp">build 2026-12-29 00:44 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -20423,7 +20422,7 @@ function firstConnect(remote, rAt, lAt) {
     var title = node.title || 'Reminder';
     var when = (node.time || '') + ' ' + (node.date || '');
     if (document.hidden && window.Notification && Notification.permission === 'granted') {
-      try { new Notification(title, { body: when, tag: 'planner-' + node.id }); return; } catch (e) {}
+      try { window.__alertShow(title, { body: when, tag: 'planner-' + node.id }); return; } catch (e) {}   /* card 148 */
     }
     if (r.mode === 'sound') beep();
     /* CARD 124 - was unconditional, so Silent still buzzed. Sound and Vibrate
@@ -21016,12 +21015,12 @@ function firstConnect(remote, rAt, lAt) {
     if (!window.Notification) { note.textContent = 'This browser cannot show alerts when the app is in the background.'; return; }
     if (Notification.permission === 'denied') {
       note.textContent = 'Alerts are blocked. Turn notifications on for this site in your browser or iOS Settings.'; return; }
-    note.textContent = 'Fires while the planner is open. Closed apps cannot be woken on iPhone.';
+    note.textContent = ''; note.style.display = 'none';   /* card 148: a reminder rings; nothing to say */
   }
 
   function askPermission() {
     if (window.Notification && Notification.permission === 'default') {
-      try { Notification.requestPermission(); } catch (e) {} }
+      try { var p148 = Notification.requestPermission(); if (p148 && p148.then) p148.then(function () { if (window.__alertJoin) window.__alertJoin(); }, function () {}); } catch (e) {} }
   }
 
   function wireSave(id) {
@@ -22804,6 +22803,7 @@ function firstConnect(remote, rAt, lAt) {
           var p = Notification.requestPermission();
           var done = function () {
             if (t.parentNode) t.parentNode.removeChild(t);
+            if (window.__alertJoin) window.__alertJoin();   /* card 148 */
           };
           if (p && p.then) { p.then(done, done); } else { setTimeout(done, 300); }
         } catch (e) { }
@@ -24260,7 +24260,7 @@ function firstConnect(remote, rAt, lAt) {
       if (Notification.permission === 'granted') return 'granted';
       if (Notification.permission === 'denied') return 'denied';
       var p = Notification.requestPermission();
-      if (p && p.then) { p.then(function () {}, function () {}); }
+      if (p && p.then) { p.then(function () { if (window.__alertJoin) window.__alertJoin(); }, function () {}); }   /* card 148 */
       return 'asked';
     } catch (e) { return 'error'; }
   };
@@ -32201,6 +32201,8 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
             window.__pendingNotes = _split ? _split.notes : null;
             var _docFull = JSON.stringify(merged);
             var _docThin = _split ? JSON.stringify(_split.stripped) : _docFull;
+            /* card 148: `alerts` and `push`, NEXT TO the planner - see the alerts module. Nothing until a device asks. */
+            var _al = window.__alertFields ? window.__alertFields(merged, snap, new Blob([window.__SPLIT_WRITE ? _docThin : _docFull]).size) : {};
             window.__lastDocSizes = {full: _docFull.length, thin: _docThin.length,
                                      notes: _split ? Object.keys(_split.notes).length : 0};
 
@@ -32222,12 +32224,13 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
                computes the split, proves the sizes and the round trip, and still
                writes exactly what today's planner writes. */
             if (window.__SPLIT_WRITE) {
-              t.set(ref, {docV2: _docThin, updatedAt: stamp, splitV: 2});
+              t.set(ref, Object.assign({docV2: _docThin, updatedAt: stamp, splitV: 2}, _al));
             } else {
-              t.set(ref, {doc: _docFull, updatedAt: stamp});
+              t.set(ref, Object.assign({doc: _docFull, updatedAt: stamp}, _al));
             }
           });
         }).then(function() {
+          if (window.__alertSaved) { window.__alertSaved(); window.__alertSaved = null; }   /* card 148 */
           if (!took) { setBase(uid, stamp); resolve(true); return; }
           /* the cloud held something this device had not seen. Show it here - but only if nothing
              was edited on this device while the write was on its way; otherwise leave the base
@@ -32285,6 +32288,7 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
         if (!snap || !snap.exists) {
           return push().then(function () { return true; });
         }
+        if (window.__alertSeen) window.__alertSeen(snap);   /* card 148 */
         var raw = snap.get('doc');
         if (!raw) return false;
         var remote = null;
@@ -32404,6 +32408,7 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
           liveHeard = Date.now();
           liveStale = false;                 /* it spoke - back off to the slow beat */
           if (!snap || !snap.exists || (snap.metadata && snap.metadata.hasPendingWrites)) return;
+          if (window.__alertSeen) window.__alertSeen(snap);   /* card 148 */
           livePending = snap;
           if (!liveTimer) liveTimer = setTimeout(applyLive, 150);
         }, function () { liveUnsub = null; liveUid = null; });
@@ -38685,7 +38690,9 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
   function wrap(original, thisArg, target, name) {
     target[name] = function() {
       var args = arguments;
-      var go = function () { return original.apply(thisArg, args); };
+      var go = function () {                                   /* card 148: signed out = no more alerts here */
+        return Promise.resolve(window.__alertLeave ? window.__alertLeave() : 0).then(function () { return original.apply(thisArg, args); });
+      };
       return window.__flushCloud().then(function (ok) {
         if (ok === true) return go();
         return window.__confirmUnsaved(go);
@@ -50062,8 +50069,8 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
         try { window.askAlarmPermission(); } catch (e) { }
       }
       if (window.Notification && Notification.permission === 'granted') {
-        new Notification('Focus session finished',
-                         { body: (bl.name || 'Focus') + ' - ' + bl.timer + ' minutes are up.' });
+        window.__alertShow('Focus session finished',   /* card 148: the tag, so the timer's copy is not a second one */
+                         { body: (bl.name || 'Focus') + ' - ' + bl.timer + ' minutes are up.', tag: 'planner-focus-' + bl.id });
       }
     } catch (e) { }
     /* CARD 13, 2026-09-21 - operator: "The focus sesion alarm is not working".
@@ -52792,6 +52799,263 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
 </script>
 
 <script>
+/* ===== CARD 148 - alerts on the iPhone and the computer, even with the planner closed =====
+   Operator 2026-12-09: "any alerts, i want them to all work on iphone" / "ring on both". 2026-12-28: "go".
+
+   A closed planner cannot ring. So each time the planner is saved to Firebase, the same save carries two small
+   fields NEXT TO the planner (never inside it): `alerts`, the alerts due in the next days, and `push`, the devices
+   that asked for them. A Firebase timer (firebase/functions) reads only those two, every minute, and sends what is
+   due; sw.js shows it.
+
+   WHY BESIDE AND NOT INSIDE: the list is worked out afresh from the planner that is being saved. It is never merged,
+   compared, undone or stamped, so it cannot make two devices correct each other or touch a task (cards 190, 191).
+   Until a device turns alerts on, a save is exactly what it was. */
+(function () {
+  if (window.__alertFields) return;
+  var VAPID_PUBLIC = 'BKEqdq0NJTS_6awF_ggCnkgbRsul_x8JOEHAPTWRoXJOXnzQ9y7lnSroOLYj52vnMv3wrYeh6y90mwpCzLQN_7c';
+  var DAYS = 7, MAX = 250, MIN = 60000;
+  var K_SUB = 'planner.push.sub', K_DEV = 'planner.push.device', K_ZONE = 'planner.push.zone';
+  var ROOM = 1040000, FULL = 1047500;      /* the list may fill the record up to ROOM, the devices up to FULL; Firestore refuses more than 1,048,576 bytes */
+  var sub = null, seen = null, failed = '', leaving = false, unsaved = false, full = false;
+  function load() { try { sub = JSON.parse(localStorage.getItem(K_SUB) || 'null'); } catch (e) {} }
+  load();
+  window.addEventListener('storage', function (e) { if (e.key === K_SUB || e.key === null) load(); });      /* another tab signed out or joined */
+
+  /* ------------------------------------------------------------------ what is due */
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function isoOf(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function atOn(iso, hm) {
+    var p = String(iso).split('-'), t = String(hm || '09:00').split(':');
+    return new Date(+p[0], +p[1] - 1, +p[2], parseInt(t[0], 10) || 0, parseInt(t[1], 10) || 0, 0, 0).getTime();
+  }
+  function clock(ms) { var d = new Date(ms), h = d.getHours(); return ((h % 12) || 12) + ':' + pad(d.getMinutes()) + (h < 12 ? ' AM' : ' PM'); }
+  function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function each(list, f) { for (var i = 0; list && i < list.length; i++) if (list[i]) { f(list[i]); each(list[i].children, f); } }
+  function when(due, lead) {
+    lead = Number(lead) || 0;
+    if (!lead) return 'Due now · ' + clock(due);
+    var d = Math.round(lead / 1440);
+    return 'Due at ' + clock(due) + ' · in ' + (lead >= 1440 ? d + (d > 1 ? ' days' : ' day') : lead >= 60 ? (Math.round(lead / 6) / 10) + ' h' : lead + ' min');
+  }
+  function plan(now, D) {
+    var out = [], had = {}, days = [], k, d;
+    if (!D) return out;
+    /* own: 1 = an open planner rings this one itself; 0 = only this list knows it (a later day of a repeating task) */
+    function add(at, title, body, tag, quiet, own) {
+      var key = tag + '.' + at, e = had[key];
+      if (!at || at < now - 5 * MIN || at > now + DAYS * 1440 * MIN) return;
+      if (e) { if (!quiet) e[5] = 0; if (!own) e[6] = 0; return; }       /* two at one minute: one alert, and the one with sound wins */
+      out.push(had[key] = [at, clip(title, 80), clip(body, 120), tag, key, quiet ? 1 : 0, own ? 1 : 0]);
+    }
+    /* a habit or routine: the day's mark lives in its own log - done and skipped both mean no ring */
+    var log = {};
+    [['habits', 'habitLog'], ['routines', 'routineLog']].forEach(function (x) {
+      (Array.isArray(D[x[0]]) ? D[x[0]] : []).forEach(function (r) { if (r) log[r.fromTask || r.id] = (D[x[1]] || {})[r.id] || {}; });
+    });
+    /* one week further than is sent, so "1 week before" still finds the day it belongs to */
+    for (k = -1; k <= DAYS * 2; k++) { d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + k); days.push(isoOf(d)); }
+
+    each(D.tree, function (n) {
+      if (n.done || !window.alarmsOf) return;
+      if (!(n.reminders && n.reminders.length) && n.reminder && n.reminder.armed === false) return;
+      var rule = n.repeat || {}, rep = rule.freq && rule.freq !== 'none', name = n.title || 'Reminder', tag = 'planner-' + n.id;
+      (window.alarmsOf(n) || []).forEach(function (al) {
+        if (!al || al.mode === 'off') return;
+        var quiet = al.mode === 'quiet', at;
+        if (al.kind === 'at' || !rep) {
+          at = window.alarmFireAt(n, al);
+          add(at, name, al.kind === 'at' ? 'Reminder · ' + clock(at) : when(at + (Number(al.lead) || 0) * MIN, al.lead), tag, quiet, 1);
+          return;
+        }
+        if (!n.date && !(rule.freq === 'specific' ? (rule.dates || []).length : rule.start)) return;   /* taken off the calendar (card 63) */
+        /* a repeating task: every day it falls on or was moved to, at that day's time. The plain rule, not the calendar's:
+           a missed one also shows on today until it is done, and would ring again every day. */
+        var falls = window.plannerRepeatMatchesBase || window.plannerRepeatMatches;
+        days.forEach(function (iso) {
+          var oc = window.__occurrenceFor ? window.__occurrenceFor(n, iso) : {};
+          if (oc.shows === false || (oc.shows !== true && !falls(n, iso))) return;
+          if ((log[n.id] || {})[iso] || (n.repeatDone && n.repeatDone[iso]) || (n.doneDates && n.doneDates.indexOf && n.doneDates.indexOf(iso) >= 0)) return;
+          var due = atOn(iso, oc.time || n.time);
+          add(due - (Number(al.lead) || 0) * MIN, name, when(due, al.lead), tag, quiet, iso === n.date && due === atOn(iso, n.time));
+        });
+      });
+    });
+
+    var G = D.goals || {}, R = (G.home || {}).rem, GD = D.goalDays || {};
+    if (R && R.on !== false && Object.keys(G).some(function (x) { return x !== 'home' && G[x] && G[x].kind === 'goal' && !G[x].deleted; })) {
+      var plus = function (iso, k) { var d = new Date(atOn(iso, '12:00')); d.setDate(d.getDate() + k); return isoOf(d); };
+      days.forEach(function (iso) {
+        var T = GD[iso] || {}, k, reviewed = false;
+        function goal(kind, hm, text) { add(atOn(iso, hm), 'Goals', text, 'planner-goals-' + kind, 0, 1); }
+        if (R.morning && !T.morning) goal('morning', R.morning, 'Morning: pick your top 3 for today (5–10 min).');
+        if (R.evening && !T.evening) goal('evening', R.evening, 'Evening check: what did you get done today? (5 min)');
+        if (R.sunday && new Date(atOn(iso, '12:00')).getDay() === 0) {
+          for (k = -2; k <= 6; k++) if ((GD[plus(iso, k)] || {}).sunday) reviewed = true;      /* the Goals tab's own rule */
+          if (!reviewed) goal('sunday', R.sunday, 'Sunday review: score the week and adjust (20 min).');
+        }
+        if (R.sunday && G.home.sprintStart && !T.sprint && iso === plus(G.home.sprintStart, 84)) goal('sprint', R.sunday, '12-week review is due: grade the sprint and set the next one.');
+      });
+    }
+
+    /* A computer that rang marks the session and saves at once - before the timer has looked. So "rang" does not take it
+       off the list; "I am done" does (it clears the start), and after 5 minutes nothing is sent any more. */
+    (D.focusBlocks || []).forEach(function (b) {
+      if (!b || !b.id) return;
+      if (b.untilIso && b.untilAt) { if (!(b.timerDoneAt && b.untilRangFor === b.untilIso + ' ' + b.untilAt)) add(atOn(b.untilIso, b.untilAt), 'Focus session finished', (b.name || 'Focus') + ' - time is up.', 'planner-focus-' + b.id, 0, 1); }
+      else if (b.timerStartedAt && b.timer) add(Number(b.timerStartedAt) + Number(b.timer) * MIN, 'Focus session finished', (b.name || 'Focus') + ' - ' + b.timer + ' minutes are up.', 'planner-focus-' + b.id, 0, 1);
+    });
+    out.sort(function (a, b) { return a[0] - b[0]; });
+    return out.slice(0, MAX);
+  }
+  window.__alertPlan = plan;
+
+  /* --------------------------------------------- the two fields, inside the planner's own save */
+  function ios() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function me() {
+    var v = null;
+    try { v = localStorage.getItem(K_DEV); if (!v) { v = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem(K_DEV, v); } } catch (e) {}
+    return v || 'd0';
+  }
+  function read(snap, f) { try { return JSON.parse(snap.get(f) || 'null'); } catch (e) { return null; } }
+  function note(P, A) {
+    var dv = (P && P.devs) || {};
+    seen = { day: (A && A.day) || '', zone: (A && A.zone) || '', me: !!(sub && dv[me()] && dv[me()].sub.endpoint === sub.endpoint) };
+  }
+  window.__alertFields = function (planner, snap, bytes) {
+    var P = null, had = !!(snap && snap.exists), out = {};
+    try {
+      P = (had && read(snap, 'push')) || { devs: {} };
+      if (leaving) delete P.devs[me()];
+      else if (sub) {
+        for (var id in P.devs) if (id !== me() && P.devs[id].sub.endpoint === sub.endpoint) delete P.devs[id];
+        var day0 = new Date(); day0.setHours(0, 0, 0, 0);
+        var mine = P.devs[me()];
+        P.devs[me()] = { sub: sub, at: mine && mine.at >= +day0 ? mine.at : Date.now(), kind: ios() ? 'iPhone' : 'computer' };
+      }
+      if (!Object.keys(P.devs).length) return out;
+      var A = { day: isoOf(new Date()), zone: zone(), q: plan(Date.now(), planner) };
+      /* the planner always comes first: a nearly full record gets a shorter list, or none */
+      out = { alerts: JSON.stringify(A), push: JSON.stringify(P) };
+      var size = function () { return (bytes || 0) + new Blob([out.alerts, out.push]).size; };
+      while (A.q.length && size() > ROOM) { A.q.length = Math.floor(A.q.length / 2); out.alerts = JSON.stringify(A); }
+      full = size() > FULL;
+      if (full) { window.__alertSaved = function () { note(null, null); }; return {}; }
+      window.__alertSaved = function () { note(P, A); };
+      return out;
+    } catch (e) {                                /* alerts may fail; the save may not, and it keeps what was there */
+      window.__alertError = String(e && e.stack || e);
+      out = {};
+      if (had) ['alerts', 'push'].forEach(function (f) { var v = snap.get(f); if (v !== undefined) out[f] = v; });
+      return out;
+    }
+  };
+  window.__alertSeen = function (snap) { try { if (snap && snap.exists) note(read(snap, 'push'), read(snap, 'alerts')); } catch (e) {} };
+  function signedIn() { try { return !!(window.FB && window.FB.on && window.FB.on()); } catch (e) { return false; } }
+  var line = Promise.resolve();
+  function send() {                          /* one after another, and the answer is whether THIS one was saved */
+    var p = line.then(function () { return signedIn() ? window.FB.push() : false; }).then(function (ok) { return ok === true; }, function () { return false; });
+    line = p; return p;
+  }
+  /* once a day the list moves on by a day; a device the cloud has lost puts itself back; after a flight the times are
+     worked out again. Nothing else writes by itself, and this at most every 20 minutes unless the last try failed. */
+  var kept = 0;
+  function zone() { return String(new Date().getTimezoneOffset()); }
+  function keep() {
+    if (!sub || !seen || !signedIn() || Date.now() - kept < 20 * MIN) return;
+    if (full) return;                        /* there is no room; the next real save looks again */
+    var z = zone(), was = null, old = new Date(); try { was = localStorage.getItem(K_ZONE); } catch (e) {}
+    /* a computer left open at home must not turn the times of a phone on a trip back to home time: it renews a list
+       made in another time zone only when nobody else has for days */
+    if (seen.zone && seen.zone !== z) old.setDate(old.getDate() - 2);
+    if (seen.me && seen.day >= isoOf(old) && (was === null || was === z)) { if (was === null) try { localStorage.setItem(K_ZONE, z); } catch (e) {} return; }
+    kept = Date.now();
+    send().then(function (ok) { if (ok) { try { localStorage.setItem(K_ZONE, z); } catch (e) {} } else kept = 0; });
+  }
+  window.__alertKeep = keep;
+  setInterval(keep, 60000);
+
+  /* ------------------------------------------------------------------ this device */
+  function real() {      /* the planner itself - not the test copy, the board or a file on disk */
+    return (location.protocol === 'https:' && /^\/planner\/(index\.html)?$/.test(location.pathname)) || !!window.__alertLocal;
+  }
+  function state() {
+    if (!real()) return 'none';
+    if (ios() && navigator.standalone !== true) return 'icon';
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) return ios() ? 'icon' : 'none';
+    if (Notification.permission === 'denied') return 'blocked';
+    if (!signedIn()) return 'signin';
+    return Notification.permission === 'granted' && sub && (seen ? seen.me : !unsaved) ? 'on' : 'off';      /* on = the cloud has this device */
+  }
+  window.__alertState = function () { return state() + (failed ? ': ' + failed : ''); };      /* for a check, never on screen */
+  function bytes(b64) {
+    var s = atob((b64 + '==='.slice((b64.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+    return a;
+  }
+  var tries = 0;
+  function join() {
+    if (!real() || !signedIn() || !('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification || Notification.permission !== 'granted') return Promise.resolve(false);
+    return navigator.serviceWorker.register('sw.js', { scope: './' }).then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (s) { return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(VAPID_PUBLIC) }); });
+    }).then(function (s) {
+      var js = JSON.parse(JSON.stringify(s));
+      failed = ''; leaving = false;
+      if (sub && sub.endpoint === js.endpoint && seen && seen.me) { keep(); return true; }
+      sub = js; unsaved = true;
+      try { localStorage.setItem(K_SUB, JSON.stringify(js)); } catch (e) {}
+      return send().then(function (ok) { ok = ok && !!(seen && seen.me); if (ok) unsaved = false; else failed = full ? 'the planner is almost full' : 'the planner could not reach the cloud'; return ok; });
+    }).then(undefined, function (e) { failed = String(e && e.message || e); if (tries++ < 10) setTimeout(join, 60000); return false; });      /* no button to press again: it tries again */
+  }
+  window.__alertJoin = join;
+  /* signing out ends alerts here: off the list, and the address itself is cancelled, so it holds without a connection too */
+  window.__alertLeave = function () {
+    if (!sub) return Promise.resolve();
+    leaving = true;
+    var off = 'serviceWorker' in navigator ? navigator.serviceWorker.getRegistration().then(function (r) { return r && r.pushManager.getSubscription(); }).then(function (s) { return s && s.unsubscribe(); }) : null;
+    var done = Promise.all([send(), Promise.resolve(off).then(undefined, function () {})]).then(function () { sub = null; try { localStorage.removeItem(K_SUB); } catch (e) {} });
+    return Promise.race([done, new Promise(function (r) { setTimeout(r, 5000); })]);
+  };
+
+  /* Operator 2026-12-29: "Why is that even needed? Remove that, because whenever I have alert, it's expected to work." No
+     button and no line about it. The one thing that cannot go is the device's own Allow question: it comes once, and an
+     iPhone shows it only straight from a tap - so the first tap in the planner asks. */
+  var asked = false;
+  document.addEventListener('click', function () {
+    if (asked || !window.Notification || state() !== 'off') return;
+    asked = true;
+    if (Notification.permission === 'granted') { join(); return; }
+    try { Promise.resolve(Notification.requestPermission()).then(join, function () {}); } catch (e) {}
+  }, true);
+
+  /* the planner is open but behind another window: it notifies by itself, and the timer's copy must not ring twice.
+     Both carry the same key (which alarm, at which minute); sw.js stays quiet only for that one. */
+  window.__alertShow = function (title, o) {
+    function plain() { try { new Notification(title, o); } catch (e) {} }
+    if (state() !== 'on' || !navigator.serviceWorker.getRegistration) return plain();
+    var now = Date.now(), due = [];
+    try { due = plan(now, window.Store.data).filter(function (a) { return a[3] === o.tag && a[0] <= now + 1000; }); } catch (e) {}
+    var key = due.length ? due[due.length - 1][4] : o.tag + '.' + now;
+    navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (!reg) return plain();
+      return reg.getNotifications({ tag: o.tag }).then(function (l) {
+        if (l.some(function (x) { return x.data && x.data.key === key; })) return;
+        return reg.showNotification(title, { body: o.body, tag: o.tag, renotify: true, icon: 'icon-180.png', data: { key: key } });
+      });
+    }).then(undefined, plain);
+  };
+
+  /* a device that already said yes joins by itself; one whose yes was taken back stops counting as on */
+  function start() {
+    if (!real()) return;
+    var no = window.Notification && Notification.permission === 'denied';
+    if (no ? !sub : !window.Notification || Notification.permission !== 'granted') return;
+    var t = setInterval(function () { if (signedIn()) { clearInterval(t); if (no) window.__alertLeave(); else join(); } }, 2000);
+  }
+  setTimeout(start, 6000);
+})();
+</script>
+
+<script>
 /* CARD 98: the Settings WINDOW. Rows call the very same handlers the menu
    called, so there is one implementation of every action. */
 (function () {
@@ -53622,7 +53886,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       var tg = h('label', 'gsm gchk');
       var cb = h('input'); cb.type = 'checkbox'; cb.checked = H.rem.on !== false;
       cb.addEventListener('change', function () { H.rem.on = cb.checked; touch(H); render();
-        if (cb.checked && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (x) {} } });
+        if (cb.checked && window.Notification && Notification.permission === 'default') { try { Promise.resolve(Notification.requestPermission()).then(function () { if (window.__alertJoin) window.__alertJoin(); }, function () {}); } catch (x) {} } });
       tg.appendChild(cb); tg.appendChild(document.createTextNode(' Remind me (one reminder for each review, no repeats)'));
       e.appendChild(tg);
     }
@@ -54376,7 +54640,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     var key = 'planner.goalrem.' + kind + '.' + today();
     try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) {}
     if (document.hidden && window.Notification && Notification.permission === 'granted') {
-      try { new Notification('Goals', { body: text, tag: 'planner-goals-' + kind }); } catch (e) {}
+      try { window.__alertShow('Goals', { body: text, tag: 'planner-goals-' + kind }); } catch (e) {}   /* card 148 */
     }
     if (window.plannerBeep) { try { window.plannerBeep(); } catch (e) {} }
     if (window.toast) window.toast(text);
