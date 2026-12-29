@@ -7988,7 +7988,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-29 00:44 TEST</span>
+    <span id="buildStamp">build 2026-12-29 15:10 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -20403,214 +20403,8 @@ function firstConnect(remote, rAt, lAt) {
     return d.getTime() - (Number(r.lead) || 0) * 60000;
   }
 
-  function claim(id, at) {
-    var k = 'planner.rem.' + id + '.' + at;
-    try { if (localStorage.getItem(k)) return false; localStorage.setItem(k, '1'); return true; }
-    catch (e) { return true; }
-  }
-
-  function beep() {
-    // Delegate to the shared, gesture-unlocked context. Building a fresh
-    // AudioContext here was silent on iOS every time: contexts created outside
-    // a user gesture start suspended and never make a sound.
-    if (window.plannerBeep) { window.plannerBeep(); return; }
-  }
-
-
-  function deliver(node) {
-    var r = rem(node) || {};
-    var title = node.title || 'Reminder';
-    var when = (node.time || '') + ' ' + (node.date || '');
-    if (document.hidden && window.Notification && Notification.permission === 'granted') {
-      try { window.__alertShow(title, { body: when, tag: 'planner-' + node.id }); return; } catch (e) {}   /* card 148 */
-    }
-    if (r.mode === 'sound') beep();
-    /* CARD 124 - was unconditional, so Silent still buzzed. Sound and Vibrate
-       buzz; Silent is now genuinely silent and shows the banner only. */
-    if ((r.mode === 'sound' || r.mode === 'buzz') && navigator.vibrate) {
-      try { navigator.vibrate([300,150,300]); } catch (e) {}
-    }
-    /* BOARD 30 CARD 10 - start the ladder, unless this one is already settled */
-    if (!acknowledged(node) && !nags[node.id]) {
-      nags[node.id] = { n: 1, timer: null, firstAt: Date.now() };
-      scheduleNag(node);
-    }
-    banner(node);
-  }
-
-  /* =============================================================== BOARD 30 CARD 10
-     Operator, 2026-09-25: "the reminder should show the frequency until it's
-     acknowledged", then, on the shape I proposed: "Number 10 approved and you're
-     right, I should only see one. However, the notification should be re-alerted
-     every whatever minutes is the option there."
-
-     So: ONE notice on screen at a time, re-alerted on a ladder until it is
-     acknowledged, and it stops after an hour so nothing nags forever.
-       5 min -> 15 min -> 30 min, then every 30 until the hour is up
-       "Got it"  ends it.  "Snooze" restarts the ladder.
-       Opening the task counts as acknowledging it.
-     The repeat carries a COUNT so a later notice never reads like a fresh one. */
-  var NAG_STEPS = [5, 15, 30];
-  var NAG_STOP_AFTER = 60;              /* minutes */
-  var nags = {};                        /* node id -> {n, timer, firstAt} */
-
-  function nagKey(node) { return 'planner.ack.' + node.id; }
-
-  function acknowledged(node) {
-    try { return localStorage.getItem(nagKey(node)) === '1'; }
-    catch (e) { return false; }
-  }
-
-  function acknowledge(node) {
-    try { localStorage.setItem(nagKey(node), '1'); } catch (e) {}
-    var st = nags[node.id];
-    if (st && st.timer) { clearTimeout(st.timer); }
-    delete nags[node.id];
-    var old = document.querySelector('.rem-banner[data-node="' + node.id + '"]');
-    if (old && old.parentNode) old.parentNode.removeChild(old);
-  }
-  window.__remAcknowledge = acknowledge;
-
-  /* "Opening the task also counts - if you acted on it, you acknowledged it."
-     One listener, rather than a hook inside every path that opens a task. */
-  (function () {
-    var realOpen = null;
-    function wrap() {
-      if (realOpen || typeof window.editActivity !== 'function') return;
-      realOpen = window.editActivity;
-      window.editActivity = function (id) {
-        try {
-          var f = window.findNode ? window.findNode(id) : null;
-          if (f && f.node) acknowledge(f.node);
-        } catch (e) {}
-        return realOpen.apply(this, arguments);
-      };
-    }
-    wrap();
-    setTimeout(wrap, 1200);
-  })();
-
-  function scheduleNag(node) {
-    var st = nags[node.id];
-    if (!st) return;
-    var elapsed = (Date.now() - st.firstAt) / 60000;
-    if (elapsed >= NAG_STOP_AFTER) { delete nags[node.id]; return; }
-    var idx = Math.min(st.n - 1, NAG_STEPS.length - 1);
-    var wait = NAG_STEPS[idx < 0 ? 0 : idx];
-    st.timer = setTimeout(function () {
-      if (acknowledged(node)) { delete nags[node.id]; return; }
-      st.n += 1;
-      banner(node);
-      scheduleNag(node);
-    }, wait * 60000);
-  }
-  window.__remNagState = function (id) { return nags[id] || null; };
-
-  function banner(node) {
-    /* ONE notice at a time for this task - never a stack of them */
-    var prev = document.querySelector('.rem-banner[data-node="' + node.id + '"]');
-    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
-    var b = document.createElement('div'); b.className = 'rem-banner';
-    b.setAttribute('data-node', node.id);
-    /* 2026-09-28: the inline styles are gone - the shared `.fb-alarm, .rem-banner`
-       rule now gives BOTH alarms one look, at a size you cannot miss. Inline
-       styles would win over that rule, which is exactly how the two drifted
-       apart in the first place. */
-    var t = document.createElement('div');
-    t.className = 'ra-title';
-    var strong = document.createElement('div');
-    strong.textContent = node.title || 'Reminder';
-    var st = nags[node.id];
-    if (st && st.n > 1) {
-      var tag = document.createElement('span');
-      tag.style.cssText = 'margin-left:8px;font-size:10px;font-weight:800;'
-        + 'letter-spacing:.05em;text-transform:uppercase;background:#3a2a12;'
-        + 'color:#f0b354;border:1px solid #6b4d1c;border-radius:999px;padding:2px 8px';
-      tag.textContent = ordinal(st.n) + ' reminder';
-      strong.appendChild(tag);
-    }
-    var sub = document.createElement('div');
-    sub.className = 'ra-sub';
-    sub.textContent = (node.time || '') + '  ' + (node.date || '')
-      + (st && st.n > 1 ? '  \u00b7 ' + lateBy(st.firstAt) : '');
-    t.appendChild(strong); t.appendChild(sub);
-
-    var got = document.createElement('button');
-    got.type = 'button'; got.textContent = 'Got it';
-    got.style.cssText = 'font-size:11px;padding:6px 12px;border-radius:6px;cursor:pointer;'
-      + 'background:var(--accent,#2f6fed);color:#fff;border:1px solid var(--accent,#2f6fed);'
-      + 'font-weight:600';
-    got.addEventListener('click', function () { acknowledge(node); });
-
-    var snooze = document.createElement('button');
-    snooze.type = 'button'; snooze.textContent = 'Snooze';
-    snooze.style.cssText = 'font-size:11px;padding:6px 10px;border-radius:6px;cursor:pointer';
-    snooze.addEventListener('click', function () {
-      if (b.parentNode) b.parentNode.removeChild(b);
-      var s2 = nags[node.id];
-      if (s2) { s2.n = 1; if (s2.timer) clearTimeout(s2.timer); scheduleNag(node); }
-    });
-
-    b.appendChild(t); b.appendChild(got); b.appendChild(snooze);
-    document.body.appendChild(b);
-    /* it stays until it is acknowledged or the next one replaces it - it does not
-       quietly vanish after a minute, which is what "until acknowledged" means */
-  }
-
-  function ordinal(n) {
-    var s2 = ['th', 'st', 'nd', 'rd'], v = n % 100;
-    return n + (s2[(v - 20) % 10] || s2[v] || s2[0]);
-  }
-
-  function lateBy(firstAt) {
-    var mins = Math.round((Date.now() - firstAt) / 60000);
-    if (mins < 1) return 'just now';
-    if (mins < 60) return mins + ' min ago';
-    var h = Math.floor(mins / 60);
-    return h + (h === 1 ? ' hour ago' : ' hours ago');
-  }
-
-  function walk(list, out) {
-    if (!list) return;
-    for (var i = 0; i < list.length; i++) {
-      var n = list[i];
-      out.push(n);
-      if (n.children) walk(n.children, out);
-    }
-  }
-
-  function scan() {
-    if (!window.Store || !window.Store.data) return;
-    var all = []; walk(window.Store.data.tree || [], all);
-    var now = Date.now();
-    for (var i = 0; i < all.length; i++) {
-      var n = all[i];
-      if (n.done) continue;
-      var at = fireAt(n);
-      if (!at) continue;
-      if (now >= at && now - at < WINDOW_MS) {
-        if (claim(n.id, at)) deliver(n);
-      }
-    }
-  }
-
-  setInterval(scan, 15000);
-  document.addEventListener('visibilitychange', scan);
-  // Reuse, do not rewrite: the multi-alarm scanner calls this for each alarm.
-  // Rewriting delivery would mean re-testing notifications, audio and the
-  // banner for no gain.
-  window.fireAlarm = function (node, al) {
-    var shim = node;
-    if (al && al.mode && al.mode !== 'off') {
-      shim = {};
-      for (var k in node) { if (node.hasOwnProperty(k)) shim[k] = node[k]; }
-      shim.reminder = { lead: Number(al.lead) || 0, mode: al.mode };
-      if (al.kind === 'at') { shim.date = al.date; shim.time = al.time; }
-    }
-    deliver(shim);
-  };
-
-  window.__remScan = scan;
+  /* CARD 195, 2026-12-29: the ticker, the silent 5 / 15 / 30 minute ladder (Board 30 card 10) and the box that lived here are
+     gone. One ringer does it all now - see "CARD 195 - ONE ringer". Opening a task no longer counts as Got it. */
 
   function patch(id) {
   /* ===================================================== CARD 123, 2026-12-02
@@ -23353,7 +23147,7 @@ function firstConnect(remote, rAt, lAt) {
         if (own && own >= today) return own;   /* ISO dates compare as strings */
         return today;
       })(),
-      time: nowHM,
+      time: nowHM, made: Date.now(),      /* card 195: when it was made - see plan() */
       mode: 'sound' };
   };
 
@@ -23398,35 +23192,7 @@ function firstConnect(remote, rAt, lAt) {
     }
   }
 
-  window.__remScan = function () {
-    if (!window.Store || !window.Store.data) return;
-    var all = [];
-    walk(window.Store.data.tree || [], all);
-    var now = Date.now(), WINDOW = 10 * 60 * 1000;
-    var i, j, node, list, al, at, key;
-    for (i = 0; i < all.length; i++) {
-      node = all[i];
-      if (node.done) continue;
-      list = window.alarmsOf(node);
-      for (j = 0; j < list.length; j++) {
-        try {
-          al = list[j];
-          at = window.alarmFireAt(node, al);
-          if (!at) continue;
-          if (now < at || now - at >= WINDOW) continue;
-          key = window.alarmKey(node, al, at);
-          var seen = null;
-          try { seen = localStorage.getItem(key); } catch (e) {}
-          if (seen) continue;
-          try { localStorage.setItem(key, '1'); } catch (e) {}
-          if (window.fireAlarm) window.fireAlarm(node, al);
-        } catch (e) {}
-      }
-    }
-  };
-
-  setInterval(function () { window.__remScan(); }, 15000);
-  document.addEventListener('visibilitychange', function () { window.__remScan(); });
+  /* card 195: the scan that lived here is in the one ringer (window.__remScan is its tick) */
 })();
 
 /* ===== m113 date popover ===== */
@@ -24198,6 +23964,7 @@ function firstConnect(remote, rAt, lAt) {
     try { window.Store.save(); } catch (e) { }
   };
   function stopAll() { for (var i = 0; i < live.length; i++) { try { live[i].stop(); } catch (e) { } } live = []; }
+  window.plannerHush = stopAll;      /* card 195: Got it stops the tune at once */
   function playSound(id, louder) {
     var s = SOUNDS[0], i;
     for (i = 0; i < SOUNDS.length; i++) if (SOUNDS[i][0] === id) s = SOUNDS[i];
@@ -48425,6 +48192,11 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   100% { box-shadow: 0 18px 60px rgba(0,0,0,.6), 0 0 0 0 rgba(77,139,255,0); }
 }
 .fb-alarm, .rem-banner { animation: alarmPulse 1.1s ease-out 2; }
+/* CARD 195 - one box for every alarm that rings */
+.rem-banner { max-height: calc(100vh - 40px); overflow-y: auto; }
+.rem-banner .rb-one + .rb-one { border-top: 1px solid var(--border, #2e323a); margin-top: 22px; padding-top: 20px; }
+.rem-banner .ra-title > div:first-child { overflow-wrap: anywhere; }
+.rem-banner .rb-got { background: var(--accent, #2f6fed); color: #fff; border: 1px solid var(--accent, #2f6fed); }
 
 .fb-alarm {
   position: fixed; left: 50%; top: 22%; transform: translateX(-50%);
@@ -50025,9 +49797,6 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     a notification until it's acknowledged."
    So it repeats until pressed, rather than firing once and vanishing. */
 (function () {
-  var firing = null;          /* the session currently alarming */
-  var nagTimer = null;
-
   function sessions() {
     var d = (window.Store && window.Store.data) ? window.Store.data : null;
     return (d && d.focusBlocks) ? d.focusBlocks : [];
@@ -50044,54 +49813,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     return (parseInt(p[0], 10) || 0) * 60 + (parseInt(p[1], 10) || 0);
   }
 
-  function show(bl) {
-    if (document.querySelector('.fb-alarm')) return;
-    var box = document.createElement('div');
-    box.className = 'fb-alarm';
-    var h = document.createElement('h5');
-    h.textContent = 'Focus session finished';
-    var p = document.createElement('p');
-    p.textContent = (bl.name || 'Focus') + ' \u2014 ' + bl.timer + ' minutes are up.';
-    var b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = 'I am done';
-    b.addEventListener('click', function () {
-      acknowledge(bl);
-      if (box.parentNode) box.parentNode.removeChild(box);
-    });
-    box.appendChild(h); box.appendChild(p); box.appendChild(b);
-    document.body.appendChild(box);
-    try {
-      if (window.Notification && Notification.permission === 'default' &&
-          window.askAlarmPermission) {
-        /* CARD 13 - ask once, rather than staying silent forever because nobody
-           ever asked. */
-        try { window.askAlarmPermission(); } catch (e) { }
-      }
-      if (window.Notification && Notification.permission === 'granted') {
-        window.__alertShow('Focus session finished',   /* card 148: the tag, so the timer's copy is not a second one */
-                         { body: (bl.name || 'Focus') + ' - ' + bl.timer + ' minutes are up.', tag: 'planner-focus-' + bl.id });
-      }
-    } catch (e) { }
-    /* CARD 13, 2026-09-21 - operator: "The focus sesion alarm is not working".
-
-       MEASURED: window.playAlarmSound appears exactly ONCE in the whole file - this
-       call. It is never defined anywhere, so the focus alarm has never made a sound
-       in any build. The reminders already use window.plannerBeep, the shared,
-       gesture-unlocked audio context (a fresh AudioContext made outside a user
-       gesture starts suspended and is silent, which is why there is one shared one).
-
-       The notification was also gated on permission being 'granted' while this
-       module never asked for it - so on a first run it was silent AND invisible.
-       window.askAlarmPermission already exists for exactly this. */
-    if (window.plannerBeep) { try { window.plannerBeep(); } catch (e) { } }
-    else if (window.playAlarmSound) { try { window.playAlarmSound(); } catch (e) { } }
-    if (navigator.vibrate) { try { navigator.vibrate([300, 150, 300]); } catch (e) { } }
-  }
-
   function acknowledge(bl) {
-    firing = null;
-    if (nagTimer) { clearInterval(nagTimer); nagTimer = null; }
     /* 2026-09-27, operator: "the pop-up is not getting removed even after I
        press I am done."
        MEASURED: this wrote `timerDoneAt = Date.now()`, but tick() skips a
@@ -50111,16 +49833,16 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     try { if (window.__fbRepaintTimer) window.__fbRepaintTimer(); } catch (e) { }
   }
 
-  /* fires once, then KEEPS reminding every 60s until acknowledged */
-  function start(bl) {
-    if (firing) return;
-    firing = bl;
-    show(bl);
-    nagTimer = setInterval(function () {
-      if (!firing) { clearInterval(nagTimer); nagTimer = null; return; }
-      show(firing);
-    }, 60000);
-  }
+  /* card 195: "I am done" on the one alarm box. `at` is the moment that rang: a new run or a new Until set meanwhile stays. */
+  window.__fbAlarmDone = function (id, at) {
+    var bl = sessions().filter(function (b) { return b && b.id === id; })[0]; if (!bl) return;
+    if (bl.untilIso && bl.untilAt) {
+      var p = String(bl.untilIso).split('-'), t = String(bl.untilAt).split(':');
+      if (new Date(+p[0], p[1] - 1, +p[2], +t[0], +t[1]).getTime() !== at) return;
+      bl.untilDoneAt = bl.untilAt;
+    } else if (!bl.timerStartedAt || Number(bl.timerStartedAt) + Number(bl.timer) * 60000 !== at) return;
+    acknowledge(bl);
+  };
 
   /* 2026-09-27, operator: "the alarm is not working, it doesn't tell me when
      it's done."
@@ -50180,63 +49902,8 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     return endsAt - Date.now();
   };
 
-  function tick() {
-    var list = sessions(), i;
-    for (i = 0; i < list.length; i++) {
-      var bl = list[i];
-      if (!bl) continue;
-      /* BOARD 30 CARD 8: a session rings on a LENGTH (timer) or a MOMENT
-         (untilAt). Acknowledging stamps a value that ALREADY EXISTS, so it can
-         never be mistaken for a fresh run - the 2026-09-27 defect where
-         Date.now() never equalled the start and the alarm came straight back. */
-      if (bl.untilAt) {
-        /* same rule as the timer: a separate "rang for" flag, so a moment that
-           was dismissed without going through acknowledge() is not muted for
-           good. untilAt is a clock time, so it is paired with the day. */
-        if (bl.untilRangFor && bl.untilRangFor === (bl.untilIso + ' ' + bl.untilAt)) continue;
-        var uleft = window.__fbRemainingMs(bl);
-        if (uleft !== null && uleft <= 0) {
-          bl.untilRangFor = bl.untilIso + ' ' + bl.untilAt;
-          bl.untilDoneAt = bl.untilAt;
-          if (window.Store) window.Store.save();
-          start(bl);
-          return;
-        }
-        continue;
-      }
-      if (!bl.timer || !bl.timerStartedAt) continue;
-      /* 2026-09-28, operator: "the alarm is not working, it didn't give me the
-         pop-up."
-         MEASURED: a session was sitting with timerStartedAt === timerDoneAt AND
-         BOTH SET. In that state this line skipped it on every tick, so the button
-         counted down to "Time is up" and nothing ever rang - silent forever.
-
-         WHERE THAT STATE COMES FROM: acknowledge() ends a run properly (it nulls
-         timerStartedAt, so there is nothing left to fire). But the line below
-         stamped timerDoneAt = timerStartedAt and LEFT THE CLOCK RUNNING. If the
-         alarm was then dismissed any other way - a reload, leaving the page, the
-         popup being closed - the session was left armed but permanently muted.
-
-         The fix is to stop overloading the start time as the acknowledgement
-         token. A run is identified by its own start; "already rang" is now a
-         separate flag that is cleared whenever a new run begins. */
-      if (bl.timerRangFor && bl.timerRangFor === bl.timerStartedAt) continue;
-      var left = window.__fbRemainingMs(bl);
-      if (left !== null && left <= 0) {
-        bl.timerRangFor = bl.timerStartedAt;
-        bl.timerDoneAt = bl.timerStartedAt;
-        if (window.Store) window.Store.save();
-        start(bl);
-        return;
-      }
-    }
-  }
-
-  window.__fbTimerTick = tick;                 /* so a check can drive it */
-  window.__fbTimerShow = show;                 /* and photograph the alarm */
-  /* every second, not every 30 - a countdown has to be right, and the check is
-     a few arithmetic operations on a handful of sessions. */
-  setInterval(tick, 1000);
+  /* card 195: the ticker that lived here is in the one ringer; the session is in its list from the moment it starts */
+  window.__fbTimerTick = function () { if (window.__ringTick) window.__ringTick(); };      /* so a check can drive it */
 })();
 </script>
 
@@ -52813,9 +52480,10 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
 (function () {
   if (window.__alertFields) return;
   var VAPID_PUBLIC = 'BKEqdq0NJTS_6awF_ggCnkgbRsul_x8JOEHAPTWRoXJOXnzQ9y7lnSroOLYj52vnMv3wrYeh6y90mwpCzLQN_7c';
-  var DAYS = 7, MAX = 250, MIN = 60000;
+  var DAYS = 7, MAX = 250, MIN = 60000, PAST = 2880;      /* card 195: an alarm rings until it is answered, so the list keeps the last two days (minutes) */
   var K_SUB = 'planner.push.sub', K_DEV = 'planner.push.device', K_ZONE = 'planner.push.zone';
   var ROOM = 1040000, FULL = 1047500;      /* the list may fill the record up to ROOM, the devices up to FULL; Firestore refuses more than 1,048,576 bytes */
+  var K_PHONE = 'planner.push.phone';
   var sub = null, seen = null, failed = '', leaving = false, unsaved = false, full = false;
   function load() { try { sub = JSON.parse(localStorage.getItem(K_SUB) || 'null'); } catch (e) {} }
   load();
@@ -52840,12 +52508,12 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   function plan(now, D) {
     var out = [], had = {}, days = [], k, d;
     if (!D) return out;
-    /* own: 1 = an open planner rings this one itself; 0 = only this list knows it (a later day of a repeating task) */
-    function add(at, title, body, tag, quiet, own) {
+    /* own: 1 = an open planner rings this one itself - since card 195 that is every one of them. buzz: vibrate, no tone. */
+    function add(at, title, body, tag, quiet, own, buzz) {
       var key = tag + '.' + at, e = had[key];
-      if (!at || at < now - 5 * MIN || at > now + DAYS * 1440 * MIN) return;
-      if (e) { if (!quiet) e[5] = 0; if (!own) e[6] = 0; return; }       /* two at one minute: one alert, and the one with sound wins */
-      out.push(had[key] = [at, clip(title, 80), clip(body, 120), tag, key, quiet ? 1 : 0, own ? 1 : 0]);
+      if (!at || at < now - PAST * MIN || at > now + DAYS * 1440 * MIN) return;
+      if (e) { if (!quiet && (e[5] || !buzz)) e[7] = buzz ? 1 : 0; if (!quiet) e[5] = 0; return; }       /* two at one minute: one alert, and the one with sound wins */
+      out.push(had[key] = [at, clip(title, 80), clip(body, 120), tag, key, quiet ? 1 : 0, 1, buzz && !quiet ? 1 : 0]);
     }
     /* a habit or routine: the day's mark lives in its own log - done and skipped both mean no ring */
     var log = {};
@@ -52853,7 +52521,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       (Array.isArray(D[x[0]]) ? D[x[0]] : []).forEach(function (r) { if (r) log[r.fromTask || r.id] = (D[x[1]] || {})[r.id] || {}; });
     });
     /* one week further than is sent, so "1 week before" still finds the day it belongs to */
-    for (k = -1; k <= DAYS * 2; k++) { d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + k); days.push(isoOf(d)); }
+    for (k = -3; k <= DAYS * 2; k++) { d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + k); days.push(isoOf(d)); }
 
     each(D.tree, function (n) {
       if (n.done || !window.alarmsOf) return;
@@ -52861,10 +52529,11 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       var rule = n.repeat || {}, rep = rule.freq && rule.freq !== 'none', name = n.title || 'Reminder', tag = 'planner-' + n.id;
       (window.alarmsOf(n) || []).forEach(function (al) {
         if (!al || al.mode === 'off') return;
-        var quiet = al.mode === 'quiet', at;
+        var quiet = al.mode === 'quiet', buzz = al.mode === 'buzz', at;
         if (al.kind === 'at' || !rep) {
           at = window.alarmFireAt(n, al);
-          add(at, name, al.kind === 'at' ? 'Reminder · ' + clock(at) : when(at + (Number(al.lead) || 0) * MIN, al.lead), tag, quiet, 1);
+          if (al.made && at <= al.made) return;      /* card 195: the + button makes an alarm for the minute that has already begun, and then you set it */
+          add(at, name, al.kind === 'at' ? 'Reminder · ' + clock(at) : when(at + (Number(al.lead) || 0) * MIN, al.lead), tag, quiet, 1, buzz);
           return;
         }
         if (!n.date && !(rule.freq === 'specific' ? (rule.dates || []).length : rule.start)) return;   /* taken off the calendar (card 63) */
@@ -52876,7 +52545,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
           if (oc.shows === false || (oc.shows !== true && !falls(n, iso))) return;
           if ((log[n.id] || {})[iso] || (n.repeatDone && n.repeatDone[iso]) || (n.doneDates && n.doneDates.indexOf && n.doneDates.indexOf(iso) >= 0)) return;
           var due = atOn(iso, oc.time || n.time);
-          add(due - (Number(al.lead) || 0) * MIN, name, when(due, al.lead), tag, quiet, iso === n.date && due === atOn(iso, n.time));
+          add(due - (Number(al.lead) || 0) * MIN, name, when(due, al.lead), tag, quiet, 1, buzz);
         });
       });
     });
@@ -52897,19 +52566,20 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       });
     }
 
-    /* A computer that rang marks the session and saves at once - before the timer has looked. So "rang" does not take it
-       off the list; "I am done" does (it clears the start), and after 5 minutes nothing is sent any more. */
+    /* "I am done" takes a session off the list, on every device: it clears the start, or marks this Until as rung. */
     (D.focusBlocks || []).forEach(function (b) {
       if (!b || !b.id) return;
-      if (b.untilIso && b.untilAt) { if (!(b.timerDoneAt && b.untilRangFor === b.untilIso + ' ' + b.untilAt)) add(atOn(b.untilIso, b.untilAt), 'Focus session finished', (b.name || 'Focus') + ' - time is up.', 'planner-focus-' + b.id, 0, 1); }
+      if (b.untilIso && b.untilAt) { if (b.untilRangFor !== b.untilIso + ' ' + b.untilAt) add(atOn(b.untilIso, b.untilAt), 'Focus session finished', (b.name || 'Focus') + ' - time is up.', 'planner-focus-' + b.id, 0, 1); }
       else if (b.timerStartedAt && b.timer) add(Number(b.timerStartedAt) + Number(b.timer) * MIN, 'Focus session finished', (b.name || 'Focus') + ' - ' + b.timer + ' minutes are up.', 'planner-focus-' + b.id, 0, 1);
     });
     out.sort(function (a, b) { return a[0] - b[0]; });
-    return out.slice(0, MAX);
+    for (k = 0; k < out.length && out[k][0] <= now; k++);
+    return out.slice(Math.max(0, k - 60)).slice(0, MAX);      /* the past may not push out what is coming */
   }
   window.__alertPlan = plan;
 
   /* --------------------------------------------- the two fields, inside the planner's own save */
+  function kind() { return /iPhone|iPod/.test(navigator.userAgent) ? 'iPhone' : ios() ? 'iPad' : 'computer'; }      /* card 195: only the iPhone holds back the computer */
   function ios() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function me() {
     var v = null;
@@ -52919,8 +52589,17 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   function read(snap, f) { try { return JSON.parse(snap.get(f) || 'null'); } catch (e) { return null; } }
   function note(P, A) {
     var dv = (P && P.devs) || {};
-    seen = { day: (A && A.day) || '', zone: (A && A.zone) || '', me: !!(sub && dv[me()] && dv[me()].sub.endpoint === sub.endpoint) };
+    seen = { day: (A && A.day) || '', zone: (A && A.zone) || '', me: !!(sub && dv[me()] && dv[me()].sub.endpoint === sub.endpoint && dv[me()].v === 2),
+             any: Object.keys(dv).length > 0, phone: Object.keys(dv).some(function (d) { return d !== me() && dv[d].kind === 'iPhone'; }) };
+    if (P) try { localStorage.setItem(K_PHONE, (seen.any ? '1' : '0') + (seen.phone ? '1' : '0')); } catch (e) {}
   }
+  /* card 195, for the ringer: may it ask the cloud, and is there an iPhone that comes first? Remembered, for a start without a connection. */
+  window.__alertWho = function () {
+    var r = null; try { r = localStorage.getItem(K_PHONE); } catch (e) {}
+    var o = seen || { any: r && r[0] === '1', phone: r && r[1] === '1' }, on = real() && signedIn();
+    /* an iPhone counts before the sign-in is through as well: the ringer then waits its 20 seconds, instead of ringing at every opening */
+    return { cloud: on && !!o.any, phone: real() && !!o.phone && kind() !== 'iPhone', away: !!(seen && seen.zone && seen.zone !== zone()) };
+  };
   window.__alertFields = function (planner, snap, bytes) {
     var P = null, had = !!(snap && snap.exists), out = {};
     try {
@@ -52930,10 +52609,10 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
         for (var id in P.devs) if (id !== me() && P.devs[id].sub.endpoint === sub.endpoint) delete P.devs[id];
         var day0 = new Date(); day0.setHours(0, 0, 0, 0);
         var mine = P.devs[me()];
-        P.devs[me()] = { sub: sub, at: mine && mine.at >= +day0 ? mine.at : Date.now(), kind: ios() ? 'iPhone' : 'computer' };
+        P.devs[me()] = { sub: sub, at: mine && mine.at >= +day0 ? mine.at : Date.now(), kind: kind(), v: 2 };
       }
       if (!Object.keys(P.devs).length) return out;
-      var A = { day: isoOf(new Date()), zone: zone(), q: plan(Date.now(), planner) };
+      var A = { v: 2, day: isoOf(new Date()), zone: zone(), q: plan(Date.now(), planner).filter(function (a) { return !(window.__ringGot && window.__ringGot(a[4])); }) };
       /* the planner always comes first: a nearly full record gets a shorter list, or none */
       out = { alerts: JSON.stringify(A), push: JSON.stringify(P) };
       var size = function () { return (bytes || 0) + new Blob([out.alerts, out.push]).size; };
@@ -53009,6 +52688,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   window.__alertJoin = join;
   /* signing out ends alerts here: off the list, and the address itself is cancelled, so it holds without a connection too */
   window.__alertLeave = function () {
+    seen = null; try { localStorage.removeItem(K_PHONE); } catch (e) {}
     if (!sub) return Promise.resolve();
     leaving = true;
     var off = 'serviceWorker' in navigator ? navigator.serviceWorker.getRegistration().then(function (r) { return r && r.pushManager.getSubscription(); }).then(function (s) { return s && s.unsubscribe(); }) : null;
@@ -53027,19 +52707,15 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     try { Promise.resolve(Notification.requestPermission()).then(join, function () {}); } catch (e) {}
   }, true);
 
-  /* the planner is open but behind another window: it notifies by itself, and the timer's copy must not ring twice.
-     Both carry the same key (which alarm, at which minute); sw.js stays quiet only for that one. */
+  /* a planner that rings by itself behind another window (no connection, or no alerts from the cloud here) shows one notice */
   window.__alertShow = function (title, o) {
     function plain() { try { new Notification(title, o); } catch (e) {} }
     if (state() !== 'on' || !navigator.serviceWorker.getRegistration) return plain();
-    var now = Date.now(), due = [];
-    try { due = plan(now, window.Store.data).filter(function (a) { return a[3] === o.tag && a[0] <= now + 1000; }); } catch (e) {}
-    var key = due.length ? due[due.length - 1][4] : o.tag + '.' + now;
     navigator.serviceWorker.getRegistration().then(function (reg) {
       if (!reg) return plain();
       return reg.getNotifications({ tag: o.tag }).then(function (l) {
-        if (l.some(function (x) { return x.data && x.data.key === key; })) return;
-        return reg.showNotification(title, { body: o.body, tag: o.tag, renotify: true, icon: 'icon-180.png', data: { key: key } });
+        if (!o.again && o.key && l.some(function (n) { return n.data && n.data.key === o.key; })) return;      /* the timer's copy is already there */
+        return reg.showNotification(title, { body: o.body, tag: o.tag, renotify: true, silent: !!o.silent, icon: 'icon-180.png', data: { key: o.key || o.tag, keys: [o.key || o.tag] } });
       });
     }).then(undefined, plain);
   };
@@ -53052,6 +52728,236 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     var t = setInterval(function () { if (signedIn()) { clearInterval(t); if (no) window.__alertLeave(); else join(); } }, 2000);
   }
   setTimeout(start, 6000);
+})();
+/* ===== CARD 195 - ONE ringer. The iPhone first, the computer when the iPhone is off, and ringing until you press =====
+   Operator 2026-12-29: "phone is turned off, then of course will only go to the calendar that's open. On the browser. If the
+   iPhone is turned on, then it only goes to the iPhone. Also, the alarm would need to keep alarming until I press snooze or got it."
+   and: "It's supposed to continue vibrating until I acknowledge it."
+
+   It replaces two reminder tickers, the silent repeat ladder and the focus alarm's own box: everything that rings is in
+   ONE list (__alertPlan), the same one the Firebase timer reads, so the page and the iPhone always mean the same alarm.
+
+   THE SAFE SIDE. A computer rings BY ITSELF unless the cloud says the iPhone has it. No connection, no answer, no cloud:
+   it rings. And Got it always silences this device at once; it is sent again until the cloud has it.
+
+   Nothing here is ever written into the planner. What is ringing lives in this browser (planner.rings) and in the cloud's own notes. */
+(function () {
+  if (window.__ringTick) return;
+  var URL_ = window.__alarmUrl || 'https://us-central1-ultimate-planner-9a61d.cloudfunctions.net/alarm';
+  var S = 1000, MIN = 60000, SNOOZE = 5 * MIN, FRESH = 10 * MIN, ALONE = 20 * S, SLOW = 10 * MIN, KEEP = 3 * 1440 * MIN;
+  var K = 'planner.rings', K_BEEP = 'planner.rings.beep';
+  /* R[key] = { s: wait | ring | hush | got | snz,  t: when it came due (or its snooze ended),  b: when this page took it up,
+                u: snooze until,  un: 1 = the cloud has not heard my answer yet,  p: when I pressed,  c: 1 = the cloud had it ringing,
+                a: the alarm itself, for one only the cloud knows } */
+  var R = {}, list = [], listAt = 0, dirty = true, asking = false, askAt = 0, okAt = 0, fails = 0, poke = false, strange = {}, listOk = false, sig = '', beepAt = 0, told = 0, box = null, waiting = [];
+
+  function load() { try { R = JSON.parse(localStorage.getItem(K) || '{}') || {}; } catch (e) {} }
+  function save() {
+    var now = Date.now(); Object.keys(R).forEach(function (k) { if (now - Math.max(R[k].t || 0, R[k].b || 0, R[k].p || 0) > KEEP) delete R[k]; });
+    try { localStorage.setItem(K, JSON.stringify(R)); } catch (e) {}
+  }
+  load();
+  /* the planner was closed while it rang: it may have been answered elsewhere since, so ask first */
+  Object.keys(R).forEach(function (k) { if (R[k].s === 'ring') { R[k].s = 'wait'; R[k].b = Date.now(); } });
+  window.addEventListener('storage', function (e) { if (e.key === K) { load(); paint(); } });       /* another tab answered */
+  window.__ringGot = function (key) { return !!(R[key] && R[key].s === 'got'); };
+
+  function who() { try { return window.__alertWho ? window.__alertWho() : {}; } catch (e) { return {}; } }
+  function goal(a) { return String(a[3]).indexOf('planner-goals-') === 0; }                          /* the Goals tab shows its own, once */
+  function live() { return Object.keys(R).filter(function (k) { return /^(wait|ring|hush)$/.test(R[k].s); }); }
+  function item(k) { for (var i = 0; i < list.length; i++) if (list[i][4] === k) return list[i]; return (R[k] && R[k].a) || null; }
+
+  function relist(now) {
+    var every = live().length ? 3 * S : 15 * S;
+    if (now - listAt < (dirty ? 1 * S : every)) return;
+    listAt = now; dirty = false;
+    try { list = (window.__alertPlan(now, window.Store && window.Store.data) || []).filter(function (a) { return !goal(a); }); listOk = !!(window.Store && window.Store.data); } catch (e) { listOk = false; window.__ringError = String(e && e.stack || e); }
+  }
+  /* may it START here, without the cloud having rung it? Only close to its time. A focus session that ended while the planner
+     was closed always tells you, unless it already did before this card. */
+  function starts(a, now) {
+    /* it rang in the version before this card, which kept its own marks */
+    try { for (var i = 0, id = 'planner.rem.' + String(a[3]).slice(8) + '.', end = '.' + a[0]; i < localStorage.length; i++) { var k = localStorage.key(i) || ''; if (k.indexOf(id) === 0 && k.slice(-end.length) === end) return false; } } catch (e) {}
+    if (now - a[0] < FRESH) return true;
+    if (String(a[3]).indexOf('planner-focus-') !== 0) return false;
+    var id = a[3].slice(14), b = ((window.Store.data || {}).focusBlocks || []).filter(function (x) { return x && x.id === id; })[0];
+    return !!b && !b.untilAt && b.timerRangFor !== b.timerStartedAt;
+  }
+
+  function tick() {
+    var now = Date.now(), w = who(), ch = false, i, a, e, away;
+    /* the sign-in page covers the planner: nothing could be pressed there, so nothing rings there */
+    if (document.body.classList.contains('gated')) { if (beepAt) { beepAt = 0; hushSound(); } if (box) { box.remove(); box = null; sig = ''; } return; }
+    relist(now);
+    /* a computer left at home while the iPhone travels works out the times of home: it rings only what the cloud hands it */
+    away = w.phone && w.away && okAt && !fails;
+    Object.keys(R).forEach(function (k) { var e = R[k]; if (e.s === 'snz' && now >= e.u && item(k)) { e.s = 'wait'; e.t = e.u; e.b = now; e.c = 0; ch = true; } });
+    for (i = 0; i < list.length && !away; i++) {
+      a = list[i]; if (a[0] > now) continue; e = R[a[4]];
+      if (!e) { if (!starts(a, now)) continue; e = R[a[4]] = { s: 'wait', t: a[0], b: now }; ch = true; }
+    }
+    live().forEach(function (k) {
+      var e = R[k];
+      if (!listOk && !item(k)) return;
+      if (!item(k)) { delete R[k]; ch = true; return; }      /* done, moved or deleted */
+      /* due while this page was open: at once. Due before it was opened: first hear whether it was answered elsewhere (5 s at most). */
+      if (e.s === 'wait' && (w.phone ? now - Math.max(e.t, e.b) >= ALONE : e.b - e.t < 5 * S || okAt >= e.b || now - e.b >= 5 * S)) { e.s = 'ring'; e.r = now; ch = true; notice(item(k), w); }
+      /* it was the iPhone's, and now the cloud cannot be reached at all: nobody can say it still is */
+      else if (e.s === 'hush' && (!w.phone || (fails >= 3 && now - okAt > 75 * S))) { e.s = 'ring'; e.r = now; ch = true; notice(item(k), w); }
+    });
+    if (ch) save();
+    paint(); sound(now); talk(now, w);
+  }
+
+  /* --------------------------------------------------------------- the cloud: who has it, and what was answered */
+  function unsent() { var now = Date.now(); return Object.keys(R).filter(function (k) { return R[k].un && now - R[k].p < 2 * 1440 * MIN; }); }
+  function talk(now, w) {
+    var L = live(), un = unsent(), gap = Infinity;
+    if (!w.cloud || asking) return;
+    if (un.length) gap = 4 * S;
+    L.forEach(function (k) { var e = R[k]; gap = Math.min(gap, e.s === 'wait' ? 3 * S : now - (e.r || e.t) < SLOW ? 5 * S : 30 * S); });
+    if (waiting.length || Object.keys(strange).length) gap = Math.min(gap, 3 * S);
+    if (!okAt && !askAt) gap = 0;                                                    /* once when the planner opens */
+    if (poke || now - askAt >= gap) ask(un);
+  }
+  function ask(un) {
+    asking = true; poke = false; askAt = Date.now();
+    var sent = {}, user = null, out;
+    try { user = window.firebase.auth().currentUser; } catch (e) {}
+    var b = { op: un.length ? 'answer' : 'ask', list: un.slice(0, 40).map(function (k) { sent[k] = R[k].p; return { key: k, a: R[k].s === 'snz' ? 'snz' : 'got', ago: Date.now() - R[k].p }; }) };
+    var gone = new Promise(function (_, no) { setTimeout(function () { no(new Error('slow')); }, 9000); });
+    out = Promise.resolve(window.__alarmToken ? window.__alarmToken() : user ? user.getIdToken() : Promise.reject(new Error('signed out'))).then(function (t) {
+      b.token = t;
+      /* text/plain and keepalive: one small request that still leaves when the iPhone closes the planner right after the press */
+      return fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(b), keepalive: true, cache: 'no-store' });
+    }).then(function (r) { if (!r.ok) throw new Error('alarm ' + r.status); return r.json(); });
+    Promise.race([out, gone]).then(function (d) { asking = false; fails = 0; okAt = Date.now(); hear(d, sent); }, function (e) {
+      asking = false; fails++; window.__ringAskError = String(e && e.message || e);
+      /* the address does not answer: a save of the planner leaves out what was answered with Got it, and the timer stops that way too */
+      if (fails === 2 && un.some(function (k) { return R[k] && R[k].s === 'got'; }) && window.FB && window.FB.push) try { window.FB.push(); } catch (x) {}
+    });
+  }
+  function hear(d, sent) {
+    var now = Date.now(), w = who(), on = d.on || {}, ans = d.ans || {}, ch = false, was = anyLoud();
+    Object.keys(sent).forEach(function (k) { if (R[k] && R[k].un && R[k].p === sent[k]) { R[k].un = 0; ch = true; } });
+    Object.keys(ans).forEach(function (k) {
+      var x = ans[k], e = R[k]; if (e && e.un) return;                               /* my own press is newer and on its way */
+      if (x[0] === 'got') { if (e ? e.s !== 'got' : item(k)) { R[k] = { s: 'got', t: now, p: now }; ch = true; sweep([k]); } }
+      else if (x[1] > 1000 && (e ? e.s !== 'got' && !(e.s === 'snz' && Math.abs(e.u - now - x[1]) < 20 * S) : item(k))) { R[k] = { s: 'snz', u: now + x[1], t: now, p: now }; ch = true; sweep([k]); }
+    });
+    Object.keys(on).forEach(function (k) {
+      var o = on[k], e = R[k], mine = item(k); if (o[2] && !e) return;               /* silent ones and check-ins do not come back later */
+      if (!e) {
+        /* the cloud rings one this planner does not have: not loaded yet, just finished here, or set in another time zone.
+           Still so ten seconds later: then it can be answered here as well. */
+        if (!mine) { if (!strange[k]) { strange[k] = now; poke = true; return; } if (now - strange[k] < 10 * S) return; }
+        e = R[k] = { s: 'wait', t: now, b: now }; if (!mine) e.a = [o[3], o[4], o[5], o[6], k, o[7], 1, 0]; ch = true;
+      }
+      if (!/^(wait|ring|hush)$/.test(e.s)) return;
+      if (!e.c) { e.c = 1; ch = true; }
+      if (!w.phone) return;
+      if (!o[2] && o[1] > 130 * S) { if (e.s === 'hush') { e.s = 'ring'; e.r = now; ch = true; } return; }      /* the timer itself has gone quiet: this page rings */
+      if (o[0] === 'phone' && o[2]) { R[k] = { s: 'got', t: now, p: now }; ch = true; return; }      /* it showed once, on the iPhone */
+      if (o[0] === 'phone' && e.s !== 'hush') { e.s = 'hush'; ch = true; sweep([k]); }
+      if (o[0] === 'computer' && e.s !== 'ring') { e.s = 'ring'; e.r = now; ch = true; }
+    });
+    Object.keys(strange).forEach(function (k) { if (!on[k]) delete strange[k]; });
+    live().forEach(function (k) { if (R[k].c && !on[k] && !ans[k]) { R[k] = { s: 'got', t: now, p: now }; ch = true; sweep([k]); } });      /* finished on another device */
+    waiting = waiting.filter(function (x) { var o = on[x.key]; if (!o || !o[0]) return true; if (o[0] !== 'phone') x.go(); return false; });
+    if (ch) save();
+    paint(); if (was && !anyLoud()) hushSound();      /* only its own tune: not a goal check-in, not a sound being tried out */
+  }
+
+  /* ------------------------------------------------------------------ the two buttons */
+  function answer(k, a) {
+    var now = Date.now(), it = item(k);
+    R[k] = { s: a, t: now, p: now, un: 1, u: a === 'snz' ? now + SNOOZE : 0 };
+    if (R[k].u && it && !list.some(function (x) { return x[4] === k; })) R[k].a = it;
+    save(); paint(); if (!anyLoud()) hushSound(); sweep([k]);
+    if (a === 'got' && it && String(it[3]).indexOf('planner-focus-') === 0 && window.__fbAlarmDone) { try { window.__fbAlarmDone(it[3].slice(14), it[0]); } catch (e) {} }
+    poke = true; talk(now, who());
+  }
+  window.__ringAnswer = answer;
+
+  /* ------------------------------------------------------------------ on screen: one box, every alarm that rings */
+  function words(t) { return document.createTextNode(String(t == null ? '' : t)); }
+  function el(tag, cls, t) { var e = document.createElement(tag); if (cls) e.className = cls; if (t != null) e.appendChild(words(t)); return e; }
+  function paint() {
+    var L = Object.keys(R).filter(function (k) { return R[k].s === 'ring' && item(k); }).sort(function (x, y) { return item(x)[0] - item(y)[0]; });
+    var s = JSON.stringify(L.map(function (k) { var a = item(k); return [k, a[1], a[2]]; }));
+    if (s === sig && (!L.length || (box && box.isConnected))) return;
+    sig = s; if (box) { box.remove(); box = null; }
+    if (!L.length) return;
+    box = el('div', 'rem-banner'); box.setAttribute('role', 'alert');
+    L.forEach(function (k) {
+      var a = item(k), one = el('div', 'rb-one'), t = el('div', 'ra-title'), focus = String(a[3]).indexOf('planner-focus-') === 0;
+      one.setAttribute('data-ring', k);
+      t.appendChild(el('div', '', a[1])); t.appendChild(el('div', 'ra-sub', String(a[2]).replace(/ · in [^·]*$/, ''))); one.appendChild(t);
+      var g = el('button', 'rb-got', focus ? 'I am done' : 'Got it'), z = el('button', 'rb-snz', 'Snooze');
+      g.type = z.type = 'button';
+      g.addEventListener('click', function () { answer(k, 'got'); }); z.addEventListener('click', function () { answer(k, 'snz'); });
+      one.appendChild(g); one.appendChild(z); box.appendChild(one);
+    });
+    document.body.appendChild(box);
+  }
+
+  /* ------------------------------------------------------------------ the sound: their tune, again and again */
+  function loud(k) { var a = item(k); return R[k].s === 'ring' && a && !a[5]; }
+  function anyLoud() { return Object.keys(R).some(loud); }
+  function hushSound() { if (window.plannerHush) try { window.plannerHush(); } catch (e) {} if (navigator.vibrate) try { navigator.vibrate(0); } catch (e) {} }
+  function sound(now) {
+    var L = Object.keys(R).filter(loud); if (!L.length) { beepAt = 0; return; }
+    var young = L.some(function (k) { return now - (R[k].r || now) < SLOW; }), gap = young ? 7 * S : 60 * S, other = 0;
+    if (beepAt && now - beepAt < gap - 300) return;
+    /* two planners open in one browser: one of them plays */
+    try { other = JSON.parse(localStorage.getItem(K_BEEP) || '[0,0]'); if (other[1] !== TAB && now - other[0] < gap - 300 && now >= other[0]) return; } catch (e) {}
+    beepAt = now;
+    var tone = L.some(function (k) { return !item(k)[7]; }), ready = !window.plannerAudioReady || window.plannerAudioReady();
+    /* a browser gives no sound before the first click or tap in the page: ask again every second, and play as soon as it may */
+    if (tone && !ready) { beepAt = 0; if (window.plannerUnlockAudio) try { window.plannerUnlockAudio(); } catch (e) {}
+      if (now - told > MIN && window.Notification && Notification.permission === 'granted' && window.__alertShow) { told = now; var a = item(L[0]); window.__alertShow(a[1], { body: a[2], tag: a[3], key: a[4], again: 1 }); }      /* till then the computer's own notice makes the sound */
+      return;
+    }
+    try { localStorage.setItem(K_BEEP, JSON.stringify([now, TAB])); } catch (e) {}
+    if (tone && window.plannerBeep) try { window.plannerBeep(); } catch (e) {}
+    if (navigator.vibrate) try { navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) {}
+  }
+  var TAB = Math.random().toString(36).slice(2);
+
+  /* ------------------------------------------------------------------ notices */
+  function notice(a, w) {      /* behind another window, and the cloud will not send one */
+    if (!a || !document.hidden || !window.Notification || Notification.permission !== 'granted' || !window.__alertShow) return;
+    if (w.cloud && String(window.__alertState && window.__alertState()).indexOf('on') === 0 && navigator.onLine !== false && !fails) return;
+    window.__alertShow(a[1], { body: a[2], tag: a[3], key: a[4], silent: !!a[5] });
+  }
+  function sweep(keys) {       /* answered: its notices go. An iPhone keeps one for its first 30 seconds, so look twice */
+    function go() {
+      if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistration) return;
+      navigator.serviceWorker.getRegistration().then(function (r) { return r && r.getNotifications ? r.getNotifications() : []; }).then(function (l) {
+        l.forEach(function (n) { var k = (n.data && (n.data.keys || [n.data.key])) || []; if (k.length && k.every(function (x) { return R[x] && /^(got|snz|hush)$/.test(R[x].s); })) n.close(); });
+      }).then(undefined, function () {});
+    }
+    go(); setTimeout(go, 32 * S);
+  }
+
+  /* a goal check-in: once, on the iPhone if it is on. go() shows it here. */
+  window.__ringOnce = function (tag, go) {
+    var now = Date.now(), a = null, w = who();
+    try { (window.__alertPlan(now, window.Store.data) || []).forEach(function (x) { if (x[3] === tag && x[0] <= now) a = x; }); } catch (e) {}
+    if (!a || !w.phone) return go(a && a[4]);
+    var x = { key: a[4], go: function () { if (go) { var f = go; go = null; f(a[4]); } } }; waiting.push(x); poke = true;
+    setTimeout(function () { var i = waiting.indexOf(x); if (i >= 0) { waiting.splice(i, 1); x.go(); } }, ALONE);
+  };
+
+  /* ------------------------------------------------------------------ when to look */
+  window.__ringTick = tick;
+  window.__ringState = function () { return JSON.parse(JSON.stringify(R)); };          /* for a check */
+  window.__remScan = tick;
+  if (window.Store && window.Store.onChange) window.Store.onChange(function () { dirty = true; });
+  if (navigator.serviceWorker) try { navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.plannerAlarm) { poke = true; dirty = true; tick(); } }); } catch (e) {}
+  function back() { if (document.visibilityState !== 'visible') return; dirty = true; listAt = 0; if (Date.now() - askAt > 3 * S) poke = true; tick(); }
+  document.addEventListener('visibilitychange', back); window.addEventListener('pageshow', back); window.addEventListener('online', back);
+  setInterval(tick, 1000); setTimeout(tick, 1500);
 })();
 </script>
 
@@ -54639,8 +54545,11 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
   function remind(kind, text) {
     var key = 'planner.goalrem.' + kind + '.' + today();
     try { if (localStorage.getItem(key)) return; localStorage.setItem(key, '1'); } catch (e) {}
+    if (window.__ringOnce) window.__ringOnce('planner-goals-' + kind, function (k) { show(kind, text, k); }); else show(kind, text);      /* card 195 */
+  }
+  function show(kind, text, alarmKey) {
     if (document.hidden && window.Notification && Notification.permission === 'granted') {
-      try { window.__alertShow('Goals', { body: text, tag: 'planner-goals-' + kind }); } catch (e) {}   /* card 148 */
+      try { window.__alertShow('Goals', { body: text, tag: 'planner-goals-' + kind, key: alarmKey }); } catch (e) {}   /* card 148 */
     }
     if (window.plannerBeep) { try { window.plannerBeep(); } catch (e) {} }
     if (window.toast) window.toast(text);
