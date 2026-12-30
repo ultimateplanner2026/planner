@@ -7352,17 +7352,6 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
 /* the chips: one tap each, NOTHING ever disabled - the old lead dropdown was
    disabled:true / opacity .45 whenever the mode read "No reminder", which was
    its own default, so it was always locked when you first looked */
-/* CARD 130 - the hide button, when the Alarms tab is overriding it. Struck
-   through and dimmed, so a control that cannot act does not look as though it
-   has acted. The title attribute carries the full sentence. */
-.modal .ea .ea-row .alc-hide[data-overridden="1"]{
-  opacity:.55 !important; text-decoration:line-through !important;
-}
-.modal .ea .ea-row .alc-hide[data-overridden="1"]::after{
-  content:'!'; display:inline-block; margin-left:4px;
-  color:#e8b84a; font-weight:800; text-decoration:none;
-}
-
 /* =============================================================== CARD 132
    Operator, 2026-12-02, with a crop of the row showing just the word "Off":
    "i am reffering to instead of off, t would be a toggle"
@@ -7381,33 +7370,16 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
   background:transparent !important; border:none !important;
   padding:0 !important; min-width:0 !important;
 }
-.modal .ea .ea-row .rem2-sw{
-  position:relative; display:inline-block; width:42px; height:24px;
-  border-radius:12px; background:#2e323a; border:1px solid #3a4150;
-  vertical-align:middle; flex:0 0 auto; cursor:pointer;
-  transition:background .15s, border-color .15s;
-}
-.modal .ea .ea-row .rem2-sw::after{
-  content:''; position:absolute; left:2px; top:2px; width:18px; height:18px;
-  border-radius:50%; background:#9aa1ab;
-  transition:left .15s, background .15s;
-}
-.modal .ea .ea-row .rem2-pill[data-open="1"] .rem2-sw{
-  background:#60a5fa; border-color:#60a5fa;
-}
-.modal .ea .ea-row .rem2-pill[data-open="1"] .rem2-sw::after{
-  left:21px; background:#07152a;
-}
-/* the summary appears ONLY when something is actually set */
-.modal .ea .ea-row .rem2-sum{
-  font-size:11.5px !important; color:#e6e8ec !important;
-  background:#16181c !important; border:1px solid #2e323a !important;
-  border-radius:15px !important; padding:5px 11px !important;
-  white-space:nowrap !important;
-}
-.modal .ea .ea-row .rem2-pill[data-on="1"] .rem2-sum{ border-color:#60a5fa !important }
-.modal .ea .ea-row .rem2-sum:empty{ display:none !important }
-
+/* CARD 197, 2026-12-29 - operator: "the toggle is deceiving, because there is already an alarm, it would be better if its just a
+   click on anywhere in that box to open it", then "I like b". The switch is gone: the row says when it rings. */
+.modal .ea .ea-row:has(.rem2){ cursor:pointer }
+.modal .ea .ea-row .rem2-panel{ cursor:default }
+.modal .ea .ea-row .rem2-pill[data-open="1"]{ box-shadow:none }
+.modal .ea .ea-row .rem2-pill:focus-visible{ outline:2px solid #60a5fa; outline-offset:3px }
+.modal .ea .ea-row .rem2-sum{ font-size:13px; font-weight:700; color:#e6e8ec; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.modal .ea .ea-row .rem2-pill:not([data-on="1"]) .rem2-sum{ color:#60a5fa }
+.modal .ea .ea-row .rem2-more{ color:#9aa1ab; margin-left:7px }
+.modal .ea .ea-row .rem2-car{ color:#60a5fa; font-weight:700; flex:0 0 auto }
 /* CARD 196, 2026-12-29 - operator: "the change button doesn't actually work? and the before it due ... its taking a lot of
    space, mabe only show when I click on it?", then "I like A but lets make all these times in one horizontal line".
    One line that opens one strip, in the look of Sound | Vibrate | Silent above it. All nine show at every width. */
@@ -7440,7 +7412,7 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
   .modal .ea .ea-row .rem2-panel .rem2-exact .alc-x{ flex:0 0 28px !important; width:28px !important; margin:0 !important }
   .modal .ea .ea-row .rem2-panel .rem2-exact .alc-hide{ margin-right:0 !important }
   .modal .ea .ea-row .rem2-pill{ gap:6px !important; max-width:calc(100% - 66px) }
-  .modal .ea .ea-row .rem2-sum{ padding:5px 8px !important; font-size:11px !important }
+  .modal .ea .ea-row .rem2-sum{ font-size:12px }
 }
 .modal .ea .ea-row .rem2-chip{
   background:#16181c; border:1px solid #2e323a; border-radius:15px;
@@ -7990,7 +7962,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-29 19:33 TEST</span>
+    <span id="buildStamp">build 2026-12-29 20:37 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -10030,9 +10002,14 @@ document.addEventListener("DOMContentLoaded", function() {
   window.__hiddenButHasAlarm = function (node) {
     if (!node || !node.__hideTask) return false;
     if (!window.__alarmsModeShowsAll()) return false;
+    /* CARD 197, 2026-12-29: the last press wins. Hidden AFTER "Show alarms" was pressed = hidden; pressing it again brings all back. */
+    if (node.hiddenAt && node.hiddenAt > (window.Store.data.settings.alarmsShownAt || 0)) return false;
     var al = (window.alarmsOf ? window.alarmsOf(node) : []) || [];
     return al.length > 0;
   };
+
+  /* is this task off the calendar right now? What the hide button says, and what a press on it turns round. */
+  window.__hiddenNow = function (node) { return !!(node && node.__hideTask && !window.__hiddenButHasAlarm(node)); };
 
   window.scheduledOn = function (dateISO) {
     var result = [];
@@ -20581,33 +20558,31 @@ function firstConnect(remote, rAt, lAt) {
   }
   dueLine.addEventListener('click', function (e) { e.preventDefault(); chipWrap.hidden = !chipWrap.hidden; paintDue(); });
 
+  /* CARD 197 (B) - the row names the reminder that rings next, and how many more there are. */
   function syncPill() {
-    var rel = chosenLeads(), ex = exactAlarms(), bits = [], shown = dialogAlarms();
-    if (shown) ex = shown;
-    if (rel.length && ex.length) {
-      bits.push(rel.length + ex.length + ' reminders'); ex = [];      /* both kinds in one number: it has to fit on the iPhone */
-    } else if (rel.length === 1) {
-      leadsShown().forEach(function (l) { if (l[0] === rel[0]) bits.push(rel[0] === 0 ? 'On time' : (innerWidth > 700 ? l[2] : l[1]) + ' before'); });      /* the long words were cut on the iPhone */
-    } else if (rel.length > 1) {
-      bits.push(rel.length + ' reminders');
-    }
-    if (ex.length) bits.push(ex.length + (ex.length === 1 ? ' alarm' : ' alarms'));
-    /* CARD 132 - the word "Off" is REPLACED by the switch. With nothing set
-       the row shows the switch alone; the summary pill appears only once a
-       reminder exists, and is left empty (and hidden by CSS) otherwise. */
-    var sw = pill.querySelector('.rem2-sw');
-    if (!sw) {
-      while (pill.firstChild) pill.removeChild(pill.firstChild);
-      sw = document.createElement('span');
-      sw.className = 'rem2-sw';
-      sw.setAttribute('role', 'switch');
-      pill.appendChild(sw);
-      pill.appendChild(document.createElement('span')).className = 'rem2-sum';
-    }
-    var sum = pill.querySelector('.rem2-sum');
-    if (sum) sum.textContent = bits.length ? '\u23F0 ' + bits.join(' \u00B7 ') : '';
-    sw.setAttribute('aria-checked', pill.getAttribute('data-open') === '1' ? 'true' : 'false');
-    pill.setAttribute('data-on', bits.length ? '1' : '');
+    var small = innerWidth <= 700, now = Date.now(), all = [], shown = dialogAlarms(), leads = chosenLeads();
+    leadsShown().forEach(function (l) {
+      if (leads.indexOf(l[0]) === -1) return;
+      all.push({ at: window.alarmFireAt(node, { kind: 'offset', lead: l[0] }) || Infinity, text: l[0] === 0 ? 'On time' : (small ? l[1] : l[2]) + ' before' });
+    });
+    (shown || exactAlarms()).forEach(function (a) { all.push({ at: window.alarmFireAt(node, a) || Infinity, exact: a }); });
+    all.sort(function (a, b) { return a.at === b.at ? 0 : a.at < b.at ? -1 : 1; });
+    var next = all.filter(function (a) { return a.at > now; })[0] || all[all.length - 1], more = all.length - 1, open = pill.getAttribute('data-open') === '1', text = '';
+    if (next && next.exact) {
+      var d = new Date(next.at), D = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      var far = Math.abs(next.at - now) > 300 * 864e5;
+      text = (small && (more || far || innerWidth < 400) ? '' : D[d.getDay()] + ', ') + M[d.getMonth()] + ' ' + d.getDate() + (far ? ', ' + d.getFullYear() : '') +
+        (far && innerWidth < 400 ? '' : ' \u00B7 ' + ((d.getHours() % 12) || 12) + ':' + ('0' + d.getMinutes()).slice(-2) + (d.getHours() < 12 ? ' AM' : ' PM'));
+    } else if (next) text = next.text;
+    while (pill.firstChild) pill.removeChild(pill.firstChild);
+    var sum = document.createElement('span'), car = document.createElement('span');
+    sum.className = 'rem2-sum'; sum.textContent = next ? '\u23F0 ' + text : open ? '' : '+ Add';
+    if (more > 0) { var m = document.createElement('span'); m.className = 'rem2-more'; m.textContent = '+' + more; sum.appendChild(m); }
+    car.className = 'rem2-car'; car.textContent = open ? '\u25B4' : '\u25BE';
+    pill.appendChild(sum); pill.appendChild(car);
+    pill.setAttribute('aria-expanded', open ? 'true' : 'false');
+    pill.setAttribute('aria-label', 'Reminder: ' + (next ? text + (more > 0 ? ' and ' + more + ' more' : '') : 'none'));
+    pill.setAttribute('data-on', next ? '1' : '');
   }
 
   function writeLeads(leads) {
@@ -20796,10 +20771,20 @@ function firstConnect(remote, rAt, lAt) {
   container.appendChild(panel);
   row.appendChild(container);
 
+  /* card 197: a click anywhere in the row opens or closes it. The path, not the target: a pressed time is redrawn before the click gets here. */
+  if (!row.__rem2Row) {
+    row.__rem2Row = true;
+    row.addEventListener('click', function (e) {
+      var path = e.composedPath ? e.composedPath() : [e.target], i, b = row.querySelector('.rem2-pill');
+      for (i = 0; i < path.length && path[i] !== row; i++) if (path[i].classList && (path[i].classList.contains('rem2-panel') || path[i].classList.contains('rem2-pill'))) return;
+      if (b) b.click();
+    });
+  }
   pill.addEventListener('click', function (e) {
     e.preventDefault();
     panel.hidden = !panel.hidden;
     pill.setAttribute('data-open', panel.hidden ? '' : '1');
+    syncPill();
     /* ============================================================= CARD 127
        Operator, 2026-12-02: "also when I click on reminders, it shouldn't keep
        showing the calender."
@@ -22906,6 +22891,7 @@ function firstConnect(remote, rAt, lAt) {
         b.onclick = function () {
           st.alarmsOnCalendar = m.key;
           st.showAllAlarmsOnCalendar = (m.key === 'all');
+          if (m.key === 'all') st.alarmsShownAt = Date.now();      /* card 197: brings back what was hidden before this press */
           window.Store.save();
           window.renderAll();
           if (window.showAlarmsList) window.showAlarmsList();
@@ -37150,42 +37136,14 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
       hide.type = 'button';
       hide.className = 'alc-hide';
       hide.title = 'Keep this alarm off the calendar';
-      /* ============================================================= CARD 130
-         Operator, 2026-12-02: "clicking hide from calender still not hiding the
-         task from calender" - reported AFTER they had themselves confirmed the
-         rule that "Show alarms" overrides the hide.
-
-         Both are true at once, and that is the whole problem: with "Show
-         alarms" selected the button lights up, the flag IS saved, and the task
-         stays on the calendar anyway - with NOTHING on screen saying why.
-         REPRODUCED on build 2026-12-02 20:38 by pressing the real button:
-
-           Native setting  -> lit, hideTask:true, calendar 1 -> 0   (works)
-           Show alarms ON  -> lit, hideTask:true, calendar 1 -> 1   (no effect)
-
-         The planner knows exactly why and never said so. A control that reports
-         success and does nothing is worse than one that refuses. So when the
-         override is active the button says what is actually happening. */
-      try {
-        if (window.__alarmsModeShowsAll && window.__alarmsModeShowsAll()) {
-          hide.setAttribute('data-overridden', '1');
-          hide.title = 'Not hiding right now - the Alarms tab is set to '
-                     + '"Show alarms", which shows every alarm on the calendar. '
-                     + 'Switch it to "Native settings" for this to take effect.';
-        }
-      } catch (e) {}
-      hide.innerHTML = 'hide from<br>calendar';
-      /* ========================================================= CARD 91, 2026-11-23
-         Operator: "I had the feature in the task inside of it hide alerts from
-         calendar. When I click it, it's actually not working."
-
-         The button must light up from the state that DECIDES the hiding, which
-         is the task's own flag - not from this chip's alarm object, which may be
-         a dialog copy whose flag was never saved (see the handler below). Asking
-         the copy is why a hidden task reopened with the button looking OFF. */
-      if (alarm.hideFromCal || (node && node.__hideTask)) {
-        hide.setAttribute('data-on', '1');
-      }
+      /* CARD 197, 2026-12-29 - operator: "the crossed thing is alwasy on, it works just the display is not changing". Never crossed out:
+         the words and the colour say whether the TASK is off the calendar now (their own words for it, board 26). It asks the task,
+         not this chip's alarm, which may be a dialog copy (card 91). */
+      var isHidden = window.__hiddenNow(node);
+      hide.innerHTML = (isHidden ? 'hidden from' : 'hide from') + '<br>calendar';
+      hide.title = isHidden ? 'Put this task back on the calendar' : 'Keep this task off the calendar. Its alarm still rings.';
+      hide.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
+      if (isHidden) hide.setAttribute('data-on', '1');
 
       chip.appendChild(bell);
       chip.appendChild(body);
@@ -37229,35 +37187,17 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
              THE FIX: resolve the alarm by id on the NODE and write the flag to
              every copy of it, so the dialog's list and the saved list cannot
              disagree. One decision, written everywhere it is read. */
-          var want = !(a.hideFromCal || (n && n.__hideTask));
-          var touched = [a];
-          try {
-            if (n && n.reminders && n.reminders.length) {
-              for (var ri = 0; ri < n.reminders.length; ri++) {
-                var cand = n.reminders[ri];
-                if (!cand) continue;
-                if (cand === a || (a.id && cand.id === a.id)) touched.push(cand);
-              }
-            }
-            if (window.__alPending && n && window.__editingId === n.id) {
-              var live = window.__alPending();
-              if (live && live.length) {
-                for (var pi = 0; pi < live.length; pi++) {
-                  var pc = live[pi];
-                  if (!pc) continue;
-                  if (pc === a || (a.id && pc.id === a.id)) touched.push(pc);
-                }
-              }
-            }
-          } catch (_h) {}
-          for (var ti = 0; ti < touched.length; ti++) {
-            touched[ti].hideFromCal = want;
-          }
-          if (n) n.__hideTask = want;
-          if (want) h.setAttribute('data-on', '1');
-          else h.removeAttribute('data-on');
+          /* card 197: the task as it is NOW (a sync puts a new object in the tree), and every exact time of it: they hide together */
+          n = (window.findNode(n.id) || {}).node || n;
+          var want = !window.__hiddenNow(n), copies = (n.reminders || []).slice();
+          if (window.__alPending && window.__editingId === n.id) copies = copies.concat(window.__alPending() || []);
+          copies.concat([a]).forEach(function (x) { if (x && x.kind !== 'offset') x.hideFromCal = want; });
+          n.__hideTask = want;
+          n.hiddenAt = want ? Date.now() : 0;      /* no __ in front: the sync skips those when it looks for a change */
+          var g = h.closest('.al-group'); if (g) g.removeAttribute('data-alc');      /* draw every button again */
           if (window.Store) window.Store.save();
           if (window.renderAll) window.renderAll();
+          paint();
         });
       })(alarm, hide, node);
 
