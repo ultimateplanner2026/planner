@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Find lost notes</title>
+<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#16181c;color:#e6e8ec;font:16px/1.45 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;padding:22px 16px 60px}main{max-width:760px;margin:0 auto}h1{font-size:24px;margin:0 0 4px}p{margin:0 0 16px;color:#9aa1ab}
+input{width:100%;font:inherit;color:#e6e8ec;background:#1c1f26;border:1px solid #3a4150;border-radius:9px;padding:12px 14px;margin-bottom:12px}input:focus{outline:2px solid #60a5fa}#sum{color:#e6e8ec;font-weight:700;margin:4px 0 14px}
+.v{background:#1c1f26;border:1px solid #2e323a;border-radius:11px;padding:14px 16px;margin:0 0 12px}.v h2{font-size:16px;margin:0}.m{color:#9aa1ab;font-size:13px;margin:2px 0 10px}pre{white-space:pre-wrap;word-break:break-word;font:inherit;margin:0 0 12px;max-height:340px;overflow:auto}mark{background:#facc15;color:#111;border-radius:3px}
+button{font:inherit;font-weight:700;color:#07152a;background:#60a5fa;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}</style></head><body><main>
+<h1>Find lost notes</h1><p>This looks only inside this browser, on this device. It changes nothing and sends nothing.</p>
+<input id="q" placeholder="Type a word from the task or the note" aria-label="Words from the task or the note" autocomplete="off"><div id="sum" role="status">Looking…</div><div id="out"></div></main>
+<script>
+/* Card 198. Reads every copy of the planner this browser holds: the planner itself, its short-term copies, older leftovers, and the kept notes. */
+(function(){
+  var found = {}, out = document.getElementById('out'), sum = document.getElementById('sum'), q = document.getElementById('q'), places = 0;
+  function add(n, from, ms){ var t = String(n.notes || '').replace(/ /g, ' ').trim(); if(!t) return; var k = (n.id || n.title) + '|' + t.replace(/\s+/g, ' '), f = found[k], at = Number(n.notesAt || n.at) || 0;
+    if(!f) f = found[k] = {title: n.title || '(no name)', notes: t, from: {}, at: at, first: ms || 0, last: ms || 0}; f.from[from] = 1; if(ms){ if(!f.first || ms < f.first) f.first = ms; if(ms > f.last) f.last = ms; } if(at > f.at) f.at = at; }
+  function walk(v, from, ms, deep){ if(!v || typeof v !== 'object' || deep > 40) return; if(typeof v.notes === 'string') add(v, from, ms);
+    if(Array.isArray(v)){ v.forEach(function(x){ walk(x, from, ms, deep + 1); }); return; } for(var k in v) if(v[k] && typeof v[k] === 'object') walk(v[k], from, ms, deep + 1); }
+  function text(s, from, ms){ try{ var d = JSON.parse(s); if(!d || typeof d !== 'object') return; places++; if(Array.isArray(d) && d[0] && d[0].data){ d.forEach(function(x){ places++; walk(x.data, 'a short-term copy', x.ms, 0); }); return; } walk(d, from, ms, 0); }catch(e){} }
+  try{ for(var i = 0; i < localStorage.length; i++){ var k = localStorage.key(i), s = localStorage.getItem(k); if(s && s.length > 20 && /^[\[{]/.test(s) && /"notes"/.test(s)) text(s, k === 'planner.data.v1' ? 'the planner as it is now' : 'an older leftover copy', 0); } }catch(e){}
+  function kept(){ return new Promise(function(done){ if(!window.indexedDB) return done(); var r; try{ r = indexedDB.open('planner-kept'); }catch(e){ return done(); }
+    r.onupgradeneeded = function(){ r.transaction.abort(); }; r.onerror = function(e){ e.preventDefault(); done(); };
+    r.onsuccess = function(){ var d = r.result, w = 2; function fin(){ if(!--w){ d.close(); done(); } } [['notes', function(l){ l.forEach(function(x){ places++; add(x, 'a kept note', x.ms); }); }], ['days', function(l){ l.forEach(function(x){ text(x.data, 'a daily copy', x.ms); }); }]].forEach(function(p){ try{ var g = d.transaction(p[0]).objectStore(p[0]).getAll(); g.onsuccess = function(){ p[1](g.result); fin(); }; g.onerror = fin; }catch(e){ fin(); } }); }; }); }
+  function when(ms){ return ms ? new Date(ms).toLocaleString('en-US', {weekday:'short', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) : ''; }
+  function mark(el, t, w){ var l = t.toLowerCase(), i = 0, j; if(w) while((j = l.indexOf(w, i)) >= 0){ el.appendChild(document.createTextNode(t.slice(i, j))); var m = document.createElement('mark'); m.textContent = t.slice(j, j + w.length); el.appendChild(m); i = j + w.length; } el.appendChild(document.createTextNode(t.slice(i))); }
+  function show(){ var w = q.value.trim().toLowerCase(), l = Object.keys(found).map(function(k){ return found[k]; }).filter(function(f){ return w.length > 1 && (f.title + ' ' + f.notes).toLowerCase().indexOf(w) >= 0; }).sort(function(a, b){ return b.notes.length - a.notes.length; });
+    out.textContent = ''; sum.textContent = !places ? 'This browser holds no planner. Try the browser you use the planner in.' : w.length < 2 ? 'Type a word from the note.' : l.length ? l.length + (l.length > 1 ? ' versions found, the longest first' : ' version found') : 'Nothing with these words on this device.';
+    l.slice(0, 60).forEach(function(f){ var c = document.createElement('section'), h = document.createElement('h2'), m = document.createElement('div'), p = document.createElement('pre'), b = document.createElement('button'); c.className = 'v'; m.className = 'm'; h.textContent = f.title;
+      m.textContent = [f.at ? 'last changed ' + when(f.at) : '', 'found in ' + Object.keys(f.from).join(' and ')].filter(Boolean).join(' · '); mark(p, f.notes, w); b.textContent = 'Copy';
+      b.onclick = function(){ function ok(){ b.textContent = 'Copied'; setTimeout(function(){ b.textContent = 'Copy'; }, 1500); } function sel(){ var r = document.createRange(); r.selectNodeContents(p); var s = getSelection(); s.removeAllRanges(); s.addRange(r); try{ document.execCommand('copy'); ok(); }catch(e){} } navigator.clipboard ? navigator.clipboard.writeText(f.notes).then(ok, sel) : sel(); };
+      c.appendChild(h); c.appendChild(m); c.appendChild(p); c.appendChild(b); out.appendChild(c); }); }
+  try{ q.value = decodeURIComponent(location.hash.slice(1)); }catch(e){}
+  q.oninput = show; show(); kept().then(show);
+})();
+</script></body></html>
