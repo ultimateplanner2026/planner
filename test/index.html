@@ -7962,7 +7962,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-29 20:37 TEST</span>
+    <span id="buildStamp">build 2026-12-29 21:12 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -16256,8 +16256,12 @@ function surfaceArrivals() {
          wrote back the notes as they were when the dialog opened - discarding everything typed. */
       var rich = document.querySelector('.modal .note-rich');
       if (rich) {
-        node.notesHtml = rich.innerHTML;
-        node.notes = rich.innerText;
+        /* card 198: only when it was typed in. Changing the day in a window opened yesterday put yesterday's note back. */
+        if (!rich.__typed || rich.__typed()) {
+          node.notesHtml = rich.innerHTML;
+          node.notes = rich.innerText;
+          if (window.__noteWritten) window.__noteWritten(node);
+        }
       } else {
         node.notes = note.value;
       }
@@ -21384,6 +21388,17 @@ function firstConnect(remote, rAt, lAt) {
     return {map: map, max: max};
   }
 
+  /* CARD 198, 2026-12-29 - operator: "i added notes on one of my computers and now its not there anymore". The whole task went to the
+     device that edited it last, so moving it on a device that had not heard of the note yet put the old note back everywhere. A note
+     now carries its own time: notesAt = when its words were last changed, notesSig = which words that was. A copy whose words do not
+     match its notesSig was changed by a build that does not know this: its task time counts then. 0 = not known. */
+  var notesKnown = {};
+  function noteSig(n) { return syncHash(String(n && n.notes != null ? n.notes : '').replace(/\s+/g, ' ').trim()); }
+  function noteTime(n) { return !n || !Number(n.notesAt) ? 0 : n.notesSig === noteSig(n) ? Number(n.notesAt) : Math.max(Number(n.at) || 0, 0); }
+  function noteBlank(n) { return !String(n && n.notes != null ? n.notes : '').replace(/\s|&nbsp;/g, ''); }
+  /* the editor says so itself: these words, or this emptying, were made by the person */
+  window.__noteWritten = function (n) { if (n) { n.notesAt = Math.max(Date.now(), (Number(n.notesAt) || 0) + 1); n.notesSig = noteSig(n); } };
+
   window.stampClocks = function () {
     var d = window.Store && window.Store.data, un = window.__undoing;      /* card 191: see timeOf() in the Undo module */
     if (!d) return;
@@ -21394,6 +21409,11 @@ function firstConnect(remote, rAt, lAt) {
       if (!c.map.hasOwnProperty(id)) continue;
       e = c.map[id];
       if (e.node.treeKeep && e.node.treeKeep !== e.node.date) delete e.node.treeKeep;   /* card 189: its date was changed since */
+      var ns = noteSig(e.node);      /* card 198: a note changed here, by any route. One that only went missing is not stamped (card 46). */
+      if (notesKnown[id] !== undefined && notesKnown[id] !== ns && e.node.notesSig !== ns && (un || !noteBlank(e.node))) {
+        e.node.notesAt = un ? (Number(e.node.notesAt) || 0) + 1 : Date.now(); e.node.notesSig = ns;
+      }
+      notesKnown[id] = ns;
       h = hashOf(e.node);
       /* 2026-09-15 - A MOVE IS A CHANGE TOO, BUT NOT AN EDIT.
          Indenting, outdenting or dragging a task never reached the other device: the content hash
@@ -21442,7 +21462,7 @@ function firstConnect(remote, rAt, lAt) {
     places = {}; placed = true;
     for (id in c.map) {
       if (!c.map.hasOwnProperty(id)) continue;
-      hashes[id] = hashOf(c.map[id].node);
+      hashes[id] = hashOf(c.map[id].node); notesKnown[id] = noteSig(c.map[id].node);
       if (!c.map[id].tomb) places[id] = placeOf(c.map[id]);
     }
     syncPrev = syncItems(d);
@@ -21581,6 +21601,17 @@ function firstConnect(remote, rAt, lAt) {
     for (k in win.node) { if (win.node.hasOwnProperty(k)) copy[k] = win.node[k]; }
     var ln = lose && lose.node ? lose.node.notes : '';
     var wn = copy.notes;
+    /* card 198: the note goes with whoever wrote the NOTE last, whoever edited the task last */
+    var other = lose && lose.node, nw1 = noteTime(copy), nl1 = noteTime(other);
+    if (other && (nw1 || nl1)) {
+      var from = nl1 > nw1 ? other : copy, rest = from === copy ? other : copy, F = ['notes', 'notesHtml', 'notesAt', 'notesSig'], f;
+      if (noteBlank(from) && !noteBlank(rest) && from.notesSig !== noteSig(from)) { f = from; from = rest; rest = f; }      /* empty, and nobody emptied it */
+      if (!noteBlank(rest) && String(from.notes || '').replace(/\s+/g, ' ').indexOf(String(rest.notes).replace(/\s+/g, ' ').trim()) < 0 && window.plannerNotesKept) window.plannerNotesKept.put(rest, 'another device wrote later');
+      var got = {}; F.forEach(function (q) { got[q] = from[q]; });
+      F.forEach(function (q) { if (got[q] === undefined) delete copy[q]; else copy[q] = got[q]; });
+      return { node: copy, parentId: win.parentId, index: win.index, tomb: win.tomb };
+    }
+    if (other && !noteBlank(other) && !noteBlank(copy) && noteSig(other) !== noteSig(copy) && window.plannerNotesKept) window.plannerNotesKept.put(other, 'another device wrote later');
     /* 2026-09-15: both sides carry a real edit time, so which note is newer is known - and the newer
        edit IS the note ("whatever I saved last would be the last thing"). Appending the older text is
        how a stale phone's words kept reappearing under the work computer's note. Keeping both stays
@@ -29111,7 +29142,7 @@ if (r.freq === 'yearly') {
         t.parentNode.replaceChild(frag, t);
         changed = true;
       }
-      if (changed && node) { node.notesHtml = area.innerHTML; }
+      if (changed && node && (typed || noteText(fresh()) === before)) { node.notesHtml = area.innerHTML; }      /* card 198 */
     }
     area.addEventListener('blur', function () { setTimeout(linkify, 0); });
     /* inside a contenteditable a click only moves the caret, so open it ourselves */
@@ -29131,9 +29162,19 @@ if (r.freq === 'yearly') {
        held it. Measured: 1 in 4 saves stored the PREVIOUS note. Persisting here is not a change of
        semantics - the node was already being mutated irreversibly - only of durability. */
     var commitSaveTimer = null;
-    function commit() {
+    /* card 198: the task as it is NOW - a sync puts a new object in the tree while the window is open, and words typed after that
+       went onto the old one. And only what a person typed is written: an open window used to put its old note back over a new one. */
+    var typed = false, before = noteText(node);
+    function noteText(n) { return String(n && n.notes != null ? n.notes : ''); }
+    function fresh() { var g = node && window.findNode ? window.findNode(node.id) : null; if (g && g.node) node = g.node; return node; }
+    area.__typed = function () { return typed; };
+    function commit(e) {
+      fresh();
+      if (e && e.type === 'blur' && !typed) return;
+      if (!typed) { typed = true; if (window.plannerNotesKept) window.plannerNotesKept.put(node, 'before you changed it'); }
       node.notesHtml = area.innerHTML;
       node.notes = area.innerText;
+      if (window.__noteWritten) window.__noteWritten(node);
       if (window.Store && typeof window.Store.save === 'function') {
         if (commitSaveTimer !== null) { clearTimeout(commitSaveTimer); }
         commitSaveTimer = setTimeout(function () {
@@ -29144,6 +29185,13 @@ if (r.freq === 'yearly') {
     }
     area.addEventListener('input', commit);
     area.addEventListener('blur', commit);
+    /* card 198: a note that arrives while the window is open and untouched is shown */
+    var seen = false, look = setInterval(function () {
+      if (!area.isConnected) { if (seen) clearInterval(look); return; }
+      seen = true; if (typed) return;
+      fresh(); var now = noteText(node); if (now === before) return;
+      before = now; if (node.notesHtml) area.innerHTML = node.notesHtml; else area.textContent = now;
+    }, 700);
 
     var bar = document.createElement('div');
     bar.className = 'note-bar2';
@@ -30597,13 +30645,13 @@ if (r.freq === 'yearly') {
      deleted again by the other device half a minute later, without even being in Deleted.
      An entry is now only WHAT CHANGED HERE. Undo takes that back in the planner as it is now; a value the other device has
      changed since is left alone. The save after it stamps and records it like any other edit, so it reaches the other device. */
-  var STAMP = { at: 1, clock: 1, by: 1, pk: 1, pat: 1, noteOut: 1, notesAt: 1, updatedAt: 1 };
+  var STAMP = { at: 1, clock: 1, by: 1, pk: 1, pat: 1, noteOut: 1, notesAt: 1, notesSig: 1, updatedAt: 1 };
   var NOT_MINE = { tree: 1, sync: 1, clock: 1, deviceId: 1, version: 1, build: 1, updatedAt: 1, fbInMig: 1, treeKeepMig: 1, fbPairMend: 1 };
   function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
   function idOf(v) { var n = isObj(v) ? (isObj(v.node) ? v.node : v) : null; return n && n.id != null ? String(n.id) : null; }
   function copyOf(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
   /* bookkeeping, not something a person did. A numeric `at` is an edit time; a text one ("09:00") is a value. */
-  function skipKey(k, v) { return k.indexOf('__') === 0 || k === 'updatedAt' || k === 'notesAt' || (k === 'at' && typeof v === 'number') || (k === 'clock' && typeof v === 'number'); }
+  function skipKey(k, v) { return k.indexOf('__') === 0 || k === 'updatedAt' || k === 'notesAt' || k === 'notesSig' || (k === 'at' && typeof v === 'number') || (k === 'clock' && typeof v === 'number'); }
   /* the same text for the same value. blank = inside a task, where drawing fills empty fields in: '' false [] {} = not there */
   function canon(v, blank) {
     if (v == null || (blank && (v === '' || v === false))) return '';
@@ -49181,6 +49229,56 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
 })();
 </script>
 
+
+<script>
+/* ===== CARD 198, 2026-12-29 - NOTES THAT WERE REPLACED ARE KEPT =====
+   Operator: "i added notes on one of my computers and now its not there anymore, can you find it". There was nothing to find it in:
+   the copies in planner.snaps.v1 hold a few hours. This keeps, in this browser's own database (IndexedDB, so it never takes room
+   from the planner itself), every version of a note that another version replaced, for 60 days, and one whole copy of the planner
+   a day for 30 days plus one an hour for 2 days. Nothing on screen; the page planner/find-notes/ reads it. */
+(function () {
+  if (window.plannerNotesKept || !window.indexedDB) return;
+  var DAY = 864e5, opened = null, MAXLEN = 200000;
+  function db() {
+    if (!opened) opened = new Promise(function (ok, no) {
+      var r = indexedDB.open('planner-kept', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('notes', { keyPath: 'k' }); r.result.createObjectStore('days', { keyPath: 'k' }); };
+      r.onsuccess = function () { ok(r.result); }; r.onerror = function () { no(r.error); };
+    });
+    return opened;
+  }
+  function run(store, mode, f) {
+    return db().then(function (d) { return new Promise(function (ok, no) { var t = d.transaction(store, mode), q = f(t.objectStore(store)); t.oncomplete = function () { ok(q && q.result); }; t.onerror = t.onabort = function () { no(t.error); }; }); });
+  }
+  function quiet() {}
+  function hash(s) { var h = 5381, i; for (i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h; }
+  function put(node, why) {
+    var t = node && node.notes ? String(node.notes) : ''; if (!t.trim() || t.length > MAXLEN) return;
+    run('notes', 'readwrite', function (s) { return s.put({ k: node.id + '.' + hash(t), id: node.id, title: node.title || '', notes: t, at: Number(node.notesAt || node.at) || 0, ms: Date.now(), why: why }); }).then(quiet, quiet);
+  }
+  function all(store) { return run(store, 'readonly', function (s) { return s.getAll(); }); }
+  function p2(n) { return (n < 10 ? '0' : '') + n; }
+  function copy() {
+    var d = window.Store && window.Store.data; if (!d || !d.tree || !d.tree.length) return;
+    var n = new Date(), day = 'd' + n.getFullYear() + p2(n.getMonth() + 1) + p2(n.getDate()), text = JSON.stringify(d);
+    db().then(function (x) {
+      var s = x.transaction('days', 'readwrite').objectStore('days'), g = s.get(day);
+      g.onsuccess = function () { if (!g.result) s.put({ k: day, ms: +n, data: text }); };
+      s.put({ k: 'h' + day.slice(1) + p2(n.getHours()), ms: +n, data: text });
+    }).then(quiet, quiet);
+  }
+  function tidy() {
+    [['notes', function (r) { return Date.now() - r.ms > 60 * DAY; }], ['days', function (r) { return Date.now() - r.ms > (r.k.charAt(0) === 'h' ? 2 : 30) * DAY; }]].forEach(function (x) {
+      db().then(function (d) { var c = d.transaction(x[0], 'readwrite').objectStore(x[0]).openCursor(); c.onsuccess = function () { var q = c.result; if (!q) return; if (x[1](q.value)) q.delete(); q.continue(); }; }).then(quiet, quiet);
+    });
+  }
+  window.plannerNotesKept = { put: put, find: function (word) {
+    var w = String(word || '').toLowerCase();
+    return all('notes').then(function (l) { return l.filter(function (r) { return !w || (r.title + ' ' + r.notes).toLowerCase().indexOf(w) >= 0; }).sort(function (a, b) { return b.ms - a.ms; }); });
+  }, days: function () { return all('days'); } };
+  setTimeout(function () { tidy(); copy(); setInterval(copy, 20 * 60 * 1000); }, 20000);
+})();
+</script>
 
 <script>
 /* ===== 2026-09-13  LOCAL SNAPSHOTS - A WAY BACK FOR DATA =====
