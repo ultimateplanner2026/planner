@@ -7904,7 +7904,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-29 22:31</span>
+    <span id="buildStamp">build 2026-12-29 23:06</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -55015,6 +55015,7 @@ window.plannerAttachNoteFind = function (bar, area) {
   function plain(s) { return String(s || '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim(); }
   function pull(why) {
     if (!window.FB || !window.FB.on || !window.FB.on() || navigator.onLine === false) return Promise.resolve(false);
+    return Promise.resolve(false);      /* 199b: switched off - new task objects under an open window lost a changed Repeat */
     if (Date.now() - pulledAt < 15000) return Promise.resolve(false);
     pulledAt = Date.now();
     try { return Promise.resolve(window.FB.pull()).then(function (r) { return r; }, function () { return false; }); } catch (e) { return Promise.resolve(false); }
