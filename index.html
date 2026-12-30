@@ -7262,9 +7262,6 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
   font-size:10px; letter-spacing:.6px; text-transform:uppercase;
   color:#9aa1ab; font-weight:700; margin:0 0 7px;
 }
-.modal .ea .ea-row .rem2-head.rem2-head2{
-  margin-top:11px; padding-top:10px; border-top:1px solid #2e323a;
-}
 /* Sound / Silent - plain words, because "Alarm sound + alert" meant nothing */
 .modal .ea .ea-row .rem2-seg{
   display:flex; border:1px solid #2e323a; border-radius:7px; overflow:hidden;
@@ -7339,34 +7336,39 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
 .modal .ea .ea-row .rem2-pill[data-on="1"] .rem2-sum{ border-color:#60a5fa !important }
 .modal .ea .ea-row .rem2-sum:empty{ display:none !important }
 
+/* CARD 196, 2026-12-29 - operator: "the change button doesn't actually work? and the before it due ... its taking a lot of
+   space, mabe only show when I click on it?", then "I like A but lets make all these times in one horizontal line".
+   One line that opens one strip, in the look of Sound | Vibrate | Silent above it. All nine show at every width. */
+.modal .ea .ea-row .rem2-panel [hidden]{ display:none !important }      /* .rem2-snd is display:flex, which beat `hidden`: that was the dead Change */
 .modal .ea .ea-row .rem2-chips{
-  /* ============================================================== CARD 128d
-     Operator, 2026-12-02: "i like the 1 row short table but i want the 1 week
-     before as well. 2 rows are accepatble too".
-
-     So: the SHORT labels they liked, nothing hidden behind a swipe, and up to
-     two rows. MEASURED with short labels at their 572px window: the nine chips
-     total 421px against a 298px row - one row cannot hold them all, and 1w was
-     exactly what fell off. Wrapping to two rows shows all nine with no
-     scrolling at any width from a phone upward.
-
-     Natural widths (not stretched thirds) keep them small - "15m" stays narrow
-     while "On time" takes the room it needs. */
-  /* MEASURED: with a plain wrap the split drifts with the window - 4/5 on a
-     phone, 6/3 at 572, 7/2 at 704, 9/0 on a desktop - so the row never looks
-     deliberate. A 5-column grid fixes it at 5 + 4 everywhere, which is the
-     tidiest even split of nine over two rows. max-content keeps each column at
-     its own width instead of stretching to a fifth of the row. */
-  display:grid !important;
-  grid-template-columns:repeat(5, max-content) !important;
-  justify-content:start !important;
-  gap:5px !important;
-  overflow:visible !important;
+  display:flex; border:1px solid #2e323a; border-radius:7px; overflow:hidden; margin:-5px 0 11px;
 }
-.modal .ea .ea-row .rem2-chip{
-  flex:0 0 auto !important; white-space:nowrap !important;
-  padding:5px 10px !important; font-size:11px !important;
-  border-radius:13px !important; text-align:center !important;
+.modal .ea .ea-row .rem2-chips .rem2-chip{
+  flex:1 1 auto; min-width:0; background:#16181c; border:none; border-right:1px solid #2e323a; border-radius:0;
+  padding:9px 0; font-size:12px; text-align:center; white-space:nowrap;
+}
+.modal .ea .ea-row .rem2-chips .rem2-chip:last-child{ border-right:none }
+.modal .ea .ea-row .rem2-chips .rem2-chip:hover{ color:#e6e8ec }
+.modal .ea .ea-row .rem2-chips .rem2-chip[data-on="1"]{ background:#60a5fa; color:#07152a; border-right-color:#2e323a }
+.modal .ea .ea-row .rem2-due > span:first-child{ min-width:0 }
+@media (max-width:700px){
+  .modal .ea .ea-row .rem2-due{ font-size:11.5px; gap:4px; padding-left:8px; padding-right:8px }      /* two picked times stay on one line */
+  .modal .ea .ea-row .rem2-chips .rem2-chip{ flex:1 1 0; padding:13px 0; font-size:10.5px; letter-spacing:-.2px }
+  .modal .ea .ea-row .rem2-chips .rem2-chip[data-w="2"]{ flex:0 0 26px }
+  .modal .ea .ea-row .rem2-chips .rem2-chip[data-w="3"]{ flex:0 0 43px }
+  .modal .ea .ea-row .rem2-chips[data-ten="1"] .rem2-chip{ font-size:9.5px }
+  .modal .ea .ea-row .rem2-chips[data-ten="1"] .rem2-chip[data-w="2"]{ flex-basis:23px }
+  .modal .ea .ea-row .rem2-chips[data-ten="1"] .rem2-chip[data-w="3"]{ flex-basis:39px }
+  /* the date of an alarm was cut to "Tu..." here: the day over the time, and the small clock makes room */
+  .modal .ea .ea-row .rem2-panel .rem2-exact .alc{ padding:0 2px 0 8px !important; gap:4px !important }
+  .modal .ea .ea-row .rem2-panel .rem2-exact .alc-bell{ display:none !important }
+  .modal .ea .ea-row .rem2-panel .rem2-exact .alc-body{ white-space:normal !important; line-height:1.35 !important; font-size:12px !important }
+  .modal .ea .ea-row .rem2-panel .rem2-exact .alc-time{ display:block !important }
+  .modal .ea .ea-row .rem2-panel .rem2-exact .alc-sep, .modal .ea .ea-row .rem2-panel .rem2-exact .alc-yr[data-near="1"]{ display:none !important }
+  .modal .ea .ea-row .rem2-panel .rem2-exact .alc-x{ flex:0 0 28px !important; width:28px !important; margin:0 !important }
+  .modal .ea .ea-row .rem2-panel .rem2-exact .alc-hide{ margin-right:0 !important }
+  .modal .ea .ea-row .rem2-pill{ gap:6px !important; max-width:calc(100% - 66px) }
+  .modal .ea .ea-row .rem2-sum{ padding:5px 8px !important; font-size:11px !important }
 }
 .modal .ea .ea-row .rem2-chip{
   background:#16181c; border:1px solid #2e323a; border-radius:15px;
@@ -7395,7 +7397,7 @@ html:root #treeRoot .tree-row:not([data-depth="0"]){ height:32px !important; min
 .modal .ea .ea-row .rem2-sndpop .rem2-sndlist{
   display:flex; flex-wrap:wrap; gap:6px; margin-bottom:9px;
 }
-.modal .ea .ea-row .rem2-sndpop .rem2-chip{ padding:6px 11px !important; font-size:12px !important }
+.modal .ea .ea-row .rem2-sndpop .rem2-chip{ padding:6px 11px !important; font-size:12px !important; border-radius:13px !important; text-align:center; white-space:nowrap }
 .modal .ea .ea-row .rem2-sndrow{
   display:flex; width:100%; align-items:center; justify-content:space-between;
   padding:8px 10px; box-sizing:border-box; background:#16181c;
@@ -7916,7 +7918,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-29 15:10</span>
+    <span id="buildStamp">build 2026-12-29 19:33</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -18586,7 +18588,7 @@ function surfaceArrivals() {
       var f = window.findNode(id);
       if (!f || !f.node) return;
       var n = f.node;
-      n.reminder = !!rem.checked;
+      if (!!n.reminder !== !!rem.checked) n.reminder = !!rem.checked;      /* card 196: flattened to `true`, one Undo after Save left a reminder nobody picked */
       n.style = {
         size: size.value,
         bold: bold.classList.contains('on'),
@@ -20390,7 +20392,10 @@ function firstConnect(remote, rAt, lAt) {
   if (!cur || typeof cur !== 'object' || !cur.mode) {
     cur = { lead: 10, mode: node.reminder ? 'sound' : 'off' };
   }
-  pending = { id: id, lead: cur.lead, mode: cur.mode };
+  /* card 196 - `single`: an old task whose one reminder lives in node.reminder, not in the list. Only that one may ring from there. */
+  /* the same window rebuilt (the repair watcher): keep what was pressed and not saved yet */
+  if (!pending || pending.ea !== __ea || pending.id !== id) pending = { id: id, ea: __ea, lead: cur.lead, mode: cur.mode, was: cur.mode === 'off' ? 'sound' : cur.mode,
+              single: !(node.reminders && node.reminders.length) && (window.alarmsOf(node) || []).length > 0 };
   var cb = row.querySelector('input[type=checkbox]');
   if (cb) { cb.style.display = 'none'; }
   /* ===================================================== CARD 122, 2026-12-02
@@ -20427,16 +20432,20 @@ function firstConnect(remote, rAt, lAt) {
   panel.className = 'rem2-panel';
   panel.hidden = true;
 
-  var h1 = document.createElement('p');
-  h1.className = 'rem2-head';
-  h1.textContent = 'Before it is due';
+  /* CARD 196 - "Before it is due" is one line, like the sound line; the times open under it. */
+  var dueLine = document.createElement('button');
+  dueLine.type = 'button';
+  dueLine.className = 'rem2-snd rem2-due';
   var chipWrap = document.createElement('div');
   chipWrap.className = 'rem2-chips';
+  chipWrap.hidden = true;
 
   /* Several leads at once. node.reminders is already a LIST, so this is a
      layout change, not new plumbing - checked before designing it. */
+  /* card 196: a sync puts a new object in the tree while the window is open. What was picked went onto the old one and was lost. */
+  function fresh() { var g = window.findNode(id); if (g && g.node) node = g.node; return node; }
   function chosenLeads() {
-    var out = [], list = window.alarmsOf(node) || [], i;
+    var out = [], list = window.alarmsOf(fresh()) || [], i;
     for (i = 0; i < list.length; i++) {
       if (list[i].kind !== 'at' && list[i].mode !== 'off') {
         out.push(Number(list[i].lead) || 0);
@@ -20444,7 +20453,13 @@ function firstConnect(remote, rAt, lAt) {
     }
     return out;
   }
+  /* the exact times the window is showing: the ones just added are not on the task until Save */
+  function dialogAlarms() {
+    var l = window.__alPending && window.__editingId === node.id ? window.__alPending() : null;
+    return l && l.filter(function (a) { return a && a.kind === 'at' && a.date; });
+  }
   function exactAlarms() {
+    fresh();
     /* A dated alarm must actually HAVE a date. Measured: tapping a chip a
        second time left the task holding `at:undefined`, because the "+" pushes
        a record the moment it is pressed - before the calendar has been used -
@@ -20471,15 +20486,36 @@ function firstConnect(remote, rAt, lAt) {
                  [1440, '1d', '1 day'],
                  [2880, '2d', '2 days'], [10080, '1w', '1 week']];
 
+  /* card 196: an old reminder can sit at a time the strip does not have (10 minutes). It rang and was shown nowhere. */
+  function leadsShown() {
+    var out = LEADSET.slice();
+    chosenLeads().forEach(function (m) {
+      if (out.some(function (l) { return l[0] === m; })) return;
+      var n = m % 1440 === 0 ? [m / 1440, 'd', ' day'] : m % 60 === 0 ? [m / 60, 'h', ' hour'] : [m, 'm', ' minute'];
+      out.push([m, n[0] + n[1], n[0] + n[2] + (n[0] === 1 ? '' : 's')]);
+    });
+    return out.sort(function (a, b) { return a[0] - b[0]; });
+  }
+  function paintDue() {
+    var on = chosenLeads(), names = leadsShown().filter(function (l) { return on.indexOf(l[0]) !== -1; }).map(function (l) { return l[1]; });
+    while (dueLine.firstChild) dueLine.removeChild(dueLine.firstChild);
+    var l = document.createElement('span'), b = document.createElement('b'), go = document.createElement('span');
+    l.appendChild(document.createTextNode('Before it is due: '));
+    b.textContent = names.join(', ') || 'none'; l.appendChild(b);
+    go.className = 'rem2-sndgo'; go.textContent = chipWrap.hidden ? 'Choose \u25BE' : 'Close \u25B4';
+    dueLine.appendChild(l); dueLine.appendChild(go);
+    dueLine.setAttribute('data-open', chipWrap.hidden ? '' : '1');
+    dueLine.setAttribute('aria-expanded', chipWrap.hidden ? 'false' : 'true');
+  }
+  dueLine.addEventListener('click', function (e) { e.preventDefault(); chipWrap.hidden = !chipWrap.hidden; paintDue(); });
+
   function syncPill() {
-    var rel = chosenLeads(), ex = exactAlarms(), bits = [];
-    if (rel.length === 1) {
-      for (var i = 0; i < LEADSET.length; i++) {
-        if (LEADSET[i][0] === rel[0]) {
-          bits.push(rel[0] === 0 ? 'On time'
-                    : (LEADSET[i][2] || LEADSET[i][1]) + ' before');
-        }
-      }
+    var rel = chosenLeads(), ex = exactAlarms(), bits = [], shown = dialogAlarms();
+    if (shown) ex = shown;
+    if (rel.length && ex.length) {
+      bits.push(rel.length + ex.length + ' reminders'); ex = [];      /* both kinds in one number: it has to fit on the iPhone */
+    } else if (rel.length === 1) {
+      leadsShown().forEach(function (l) { if (l[0] === rel[0]) bits.push(rel[0] === 0 ? 'On time' : (innerWidth > 700 ? l[2] : l[1]) + ' before'); });      /* the long words were cut on the iPhone */
     } else if (rel.length > 1) {
       bits.push(rel.length + ' reminders');
     }
@@ -20507,10 +20543,10 @@ function firstConnect(remote, rAt, lAt) {
        exact alarm untouched. Writing through node.reminders is what Save
        already persists (see the alarm module's wireSave). */
     var keep = exactAlarms(), out = [], i;
+    pending.single = false;
     for (i = 0; i < leads.length; i++) {
       out.push({ id: 'r' + Date.now() + '_' + i, kind: 'offset',
-                 lead: Number(leads[i]) || 0, mode: pending.mode === 'off'
-                   ? 'sound' : pending.mode });
+                 lead: Number(leads[i]) || 0, mode: pending.was });
     }
     node.reminders = out.concat(keep);
     /* CARD 124 - the chosen ALERT TYPE must survive even when no time is picked
@@ -20520,10 +20556,7 @@ function firstConnect(remote, rAt, lAt) {
        again. The mode is a property of the reminder SETTINGS, not of any one
        alarm, so it is kept whether or not a time exists yet; the dropdown's old
        shape already had a `mode` with no lead, so this restores that. */
-    var keptMode = pending.mode === 'off' ? 'sound' : pending.mode;
-    node.reminder = node.reminders.length
-      ? { lead: Number(leads[0]) || 0, mode: keptMode }
-      : { lead: Number(pending.lead) || 0, mode: keptMode, armed: false };
+    node.reminder = { lead: Number(leads.length ? leads[0] : pending.lead) || 0, mode: pending.was, armed: false };      /* card 196: a new TYPE is written by Save, so Cancel takes it back */
     if (node.reminders.length && pending.mode === 'off') pending.mode = 'sound';
     pending.lead = leads.length ? Number(leads[0]) || 0 : pending.lead;
     try { window.Store.save(); } catch (e) {}
@@ -20531,25 +20564,29 @@ function firstConnect(remote, rAt, lAt) {
 
   function paintChips() {
     while (chipWrap.firstChild) chipWrap.removeChild(chipWrap.firstChild);
-    var on = chosenLeads();
-    for (var i = 0; i < LEADSET.length; i++) {
+    var on = chosenLeads(), set = leadsShown();
+    chipWrap.setAttribute('data-ten', set.length > 9 ? '1' : '');
+    for (var i = 0; i < set.length; i++) {
       (function (lead, text) {
         var c = document.createElement('button');
         c.type = 'button';
         c.className = 'rem2-chip';
         c.textContent = text;
+        c.setAttribute('data-w', text.length > 3 ? '3' : text.length > 2 ? '2' : '1');
         if (on.indexOf(lead) !== -1) c.setAttribute('data-on', '1');
         c.addEventListener('click', function (e) {
           e.preventDefault();
           var now = chosenLeads(), at = now.indexOf(lead);
           if (at === -1) now.push(lead); else now.splice(at, 1);
+          now.sort(function (a, b) { return a - b; });
           writeLeads(now);
           paintChips(); syncPill();
           if (window.__alRepaint) { try { window.__alRepaint(); } catch (_) {} }
         });
         chipWrap.appendChild(c);
-      })(LEADSET[i][0], LEADSET[i][1]);
+      })(set[i][0], set[i][1]);
     }
+    paintDue();
   }
 
   /* ---- alert type: Sound / Silent, in plain words ---------------------- */
@@ -20577,7 +20614,6 @@ function firstConnect(remote, rAt, lAt) {
       b.addEventListener('click', function (e) {
         e.preventDefault();
         pending.mode = m[0];
-        writeLeads(chosenLeads());
         paintSeg(); syncPill(); paintSndLine();
       });
       seg.appendChild(b);
@@ -20682,7 +20718,7 @@ function firstConnect(remote, rAt, lAt) {
   container.appendChild(pill);
   panel.appendChild(h0); panel.appendChild(seg);
   panel.appendChild(sndLine); panel.appendChild(sndPop);
-  panel.appendChild(h1); panel.appendChild(chipWrap);
+  panel.appendChild(dueLine); panel.appendChild(chipWrap);
   panel.appendChild(h2); panel.appendChild(exactHost);
   panel.appendChild(note);
   container.appendChild(panel);
@@ -20706,6 +20742,7 @@ function firstConnect(remote, rAt, lAt) {
        its resting state: the chips and the "+" button, calendar only on
        request. */
     if (panel.hidden) {
+      chipWrap.hidden = true; paintDue();      /* card 196: it comes back closed, like the calendar */
       try {
         var host = panel.querySelector('.rem2-exact');
         var open = host ? host.querySelectorAll('.tp2') : [];
@@ -20753,14 +20790,20 @@ function firstConnect(remote, rAt, lAt) {
       btn.dataset.remWired = '1';
       btn.addEventListener('click', function () {
         var want = pending;
-        if (!want || want.id !== id) return;
+        if (!want) return;
+        id = want.id;      /* card 196: this button can outlive the task it was wired for - always the task on screen */
+        var live = window.__alPending && window.__editingId === id ? window.__alPending() : null;
         setTimeout(function () {
           var g = window.findNode(id);
           if (!g || !g.node) return;
           if (want.mode === 'off') {
             g.node.reminder = null;
           } else {
+            /* card 196: armed:false = "the type that was picked", not a reminder. Without it, a type and no time rang 10 minutes before. */
             g.node.reminder = { lead: Number(want.lead) || 0, mode: want.mode };
+            if (!want.single) g.node.reminder.armed = false;
+            /* Sound, Vibrate or Silent is for ALL the reminders of the task. An exact time stayed on Sound whatever was picked. */
+            (g.node.reminders || []).concat(live || []).forEach(function (a) { if (a && a.mode !== 'off') a.mode = want.mode; });
           }
           try { window.Store.save(); } catch (e) {}
         }, 0);
@@ -23028,12 +23071,20 @@ function firstConnect(remote, rAt, lAt) {
     if (node.reminders && node.reminders.length) return node.reminders;
     var out = [];
     var r = node.reminder;
-    if (r && typeof r === 'object' && r.mode && r.mode !== 'off') {
+    if (r && typeof r === 'object' && r.mode && r.mode !== 'off' && r.armed !== false) {      /* card 196 */
       out.push({ id: uid(), kind: 'offset', lead: Number(r.lead) || 0, mode: r.mode });
     } else if (r === true) {
       out.push({ id: uid(), kind: 'offset', lead: 10, mode: 'sound' });
     }
     return out;
+  };
+
+  /* card 196 - how one alarm alerts: the type its box shows. An exact time was always stored as Sound, so for those the task's
+     own type decides - that is what repairs the alarms made before today. */
+  window.alarmModeOf = function (node, al) {
+    if (!al || al.mode === 'off') return 'off';
+    var r = node && node.reminder, m = r && typeof r === 'object' ? r.mode : '';
+    return al.kind === 'at' && (m === 'sound' || m === 'buzz' || m === 'quiet') ? m : al.mode || 'sound';
   };
 
   window.newAlarm = function (node) {
@@ -23076,7 +23127,7 @@ function firstConnect(remote, rAt, lAt) {
         return today;
       })(),
       time: nowHM, made: Date.now(),      /* card 195: when it was made - see plan() */
-      mode: 'sound' };
+      mode: window.alarmModeOf(node, { kind: 'at', mode: 'sound' }) };
   };
 
   window.alarmFireAt = function (node, al) {
@@ -24177,6 +24228,7 @@ function firstConnect(remote, rAt, lAt) {
     (exactHost || host).appendChild(build(node));
     if (!exactHost) host.classList.add('ea-row-rem2');
     wireSave(id);
+    if (window.__rem2Sync) { try { window.__rem2Sync(); } catch (_) {} }      /* card 196: count this task's alarms, not the last one's */
   }
 
 
@@ -24217,7 +24269,7 @@ function firstConnect(remote, rAt, lAt) {
        Same one-owner rule as the Save handler: this module owns the DATED
        alarms, the chips own the relative ones. Merge rather than replace. */
     if (pending && pending.length) {
-      var keepRel = [], cur = f.node.reminders || [], ri;
+      var keepRel = [], cur = (f.node.reminder ? window.alarmsOf(f.node) : f.node.reminders) || [], ri;      /* card 196: the old single reminder counts too */
       for (ri = 0; ri < cur.length; ri++) {
         if (cur[ri] && cur[ri].kind && cur[ri].kind !== 'at') keepRel.push(cur[ri]);
       }
@@ -24228,7 +24280,7 @@ function firstConnect(remote, rAt, lAt) {
         }
       }
       f.node.reminders = keepRel.concat(onlyAt);
-      if (!f.node.reminder) f.node.reminder = true;
+      if (!f.node.reminder) f.node.reminder = { lead: 10, mode: 'sound', armed: false };      /* card 196 */
     }
     var rows = (document.querySelector('.modal .ea') || document)
                  .querySelectorAll('.ea-row'), host = null, i, lab;
@@ -24303,7 +24355,7 @@ function firstConnect(remote, rAt, lAt) {
              FIX: this module owns the DATED alarms only. Relative reminders
              are carried through untouched, whoever wrote them. */
           var keepRel = [];
-          var cur = g.node.reminders || [];
+          var cur = (g.node.reminder ? window.alarmsOf(g.node) : g.node.reminders) || [];      /* card 196: the old single reminder counts too */
           for (var ri = 0; ri < cur.length; ri++) {
             if (cur[ri] && cur[ri].kind && cur[ri].kind !== 'at') keepRel.push(cur[ri]);
           }
@@ -24327,7 +24379,7 @@ function firstConnect(remote, rAt, lAt) {
              alarm existed, destroying any {lead, mode} chosen - and fireAlarm
              reads each alarm's own mode/lead out of `reminders`, so it never
              needed this. */
-          if (want.length && !g.node.reminder) g.node.reminder = true;
+          if (want.length && (!g.node.reminder || g.node.reminder === true)) g.node.reminder = { lead: 10, mode: 'sound', armed: false };      /* card 196 */
           if (!want.length && g.node.reminder === true) g.node.reminder = null;
           try { window.Store.save(); } catch (e) {}
         }, 0);
@@ -36971,6 +37023,7 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
     if (group.getAttribute('data-alc') === sig) return;
 
     group.setAttribute('data-alc', sig);
+    if (window.__rem2Sync) setTimeout(window.__rem2Sync, 0);      /* card 196: the count beside the switch follows */
     while (group.firstChild) group.removeChild(group.firstChild);
 
     for (var i = 0; i < list.length; i++) {
@@ -36996,11 +37049,16 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
       var body = document.createElement('button');
       body.type = 'button';
       body.className = 'alc-body';
-      body.textContent = formatDate(alarm.date);
+      /* card 196: on the iPhone the year of a near date steps aside, so the day and the time fit */
+      var day = formatDate(alarm.date), yr = document.createElement('span');
+      yr.className = 'alc-yr'; yr.textContent = day.slice(-6);
+      if (Math.abs(new Date(alarm.date + 'T12:00').getTime() - Date.now()) < 300 * 864e5) yr.setAttribute('data-near', '1');
+      body.textContent = day.slice(0, -6); body.appendChild(yr);
 
       var timeSpan = document.createElement('span');
       timeSpan.className = 'alc-time';
-      timeSpan.textContent = ' · ' + formatTime(alarm.time);
+      var sep = document.createElement('span'); sep.className = 'alc-sep'; sep.textContent = ' · ';
+      timeSpan.appendChild(sep); timeSpan.appendChild(document.createTextNode(formatTime(alarm.time)));
       body.appendChild(timeSpan);
 
       var x = document.createElement('button');
@@ -37164,6 +37222,10 @@ window.openReminderPicker = function (anchorEl, initDate, initTime, onSet) {
           if (node.reminders) {
             var idx = node.reminders.indexOf(a);
             if (idx !== -1) { node.reminders.splice(idx, 1); removed = true; }
+            /* card 196: the last one is gone - what is left is the type, not a reminder */
+            if (idx !== -1 && !node.reminders.length && node.reminder) {
+              if (node.reminder === true) node.reminder = null; else node.reminder.armed = false;
+            }
           }
           if (removed && window.Store) window.Store.save();
           try { if (window.__alRepaint) window.__alRepaint(); } catch (_) {}
@@ -52456,8 +52518,8 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
       if (!(n.reminders && n.reminders.length) && n.reminder && n.reminder.armed === false) return;
       var rule = n.repeat || {}, rep = rule.freq && rule.freq !== 'none', name = n.title || 'Reminder', tag = 'planner-' + n.id;
       (window.alarmsOf(n) || []).forEach(function (al) {
-        if (!al || al.mode === 'off') return;
-        var quiet = al.mode === 'quiet', buzz = al.mode === 'buzz', at;
+        var mode = window.alarmModeOf(n, al), quiet = mode === 'quiet', buzz = mode === 'buzz', at;
+        if (mode === 'off') return;
         if (al.kind === 'at' || !rep) {
           at = window.alarmFireAt(n, al);
           if (al.made && at <= al.made) return;      /* card 195: the + button makes an alarm for the minute that has already begun, and then you set it */
