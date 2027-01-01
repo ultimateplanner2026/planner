@@ -7976,7 +7976,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2026-12-29 23:46 TEST</span>
+    <span id="buildStamp">build 2027-01-01 14:29 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -43439,9 +43439,10 @@ body[data-fb="on"] .fb-band { display: block; }
     document.body.setAttribute('data-fb', v ? 'on' : 'off');
     var t = document.getElementById('fbToggle');
     if (t) t.className = v ? 'on' : '';
-    try { localStorage.setItem('planner.focusBlocks.on', v ? '1' : '0'); } catch (e) {}
+    try { localStorage.setItem('planner.focusBlocks.on', v ? '1' : '0'); localStorage.setItem('planner.focusBlocks.off', v ? '0' : '1'); } catch (e) {}
     paint();
   }
+  window.__fbOn = isOn; window.__fbSetOn = setOn;   /* card 200: the phone's Setting row */
   function ensureToggle() {
     var bar = document.getElementById('tabsBar');
     if (!bar || document.getElementById('fbToggle')) return;
@@ -43473,9 +43474,11 @@ body[data-fb="on"] .fb-band { display: block; }
     });
     bar.appendChild(b);
     bar.appendChild(plus);
-    var was = '0';
-    try { was = localStorage.getItem('planner.focusBlocks.on') || '0'; } catch (e) {}
-    if (was === '1') setOn(true);
+    /* CARD 200, operator 2027-01-01: "make the focus session auto, that it's always on unless I turn it off". On unless the
+       button was pressed off on this device since this card; an older saved "off" does not count. */
+    var off = '0';
+    try { off = localStorage.getItem('planner.focusBlocks.off') || '0'; } catch (e) {}
+    setOn(off !== '1');
   }
 
   /* ---------- drawing ---------- */
@@ -53219,6 +53222,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     'Task history': '\u21BA',
     'Restore a backup': '\u2912',
     'Open the calendar': '\u25A6',
+    'Focus sessions': '\u25EB',
     'Send to phone calendar': '\u21C4',
     'Export data': '\u2913',
     'Import data': '\u2912',
@@ -53230,6 +53234,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
     'Task history': 'Past due, completed and deleted tasks',
     'Restore a backup': 'Go back to an earlier version of your planner',
     'Open the calendar': 'Day, week, month and journal views',
+    'Focus sessions': 'Show them on this phone\u2019s calendar',
     'Send to phone calendar': 'Your alarms appear in the iPhone Calendar app',
     'Export data': 'Save everything to a file',
     'Import data': 'Load a file back in',
@@ -53368,6 +53373,8 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
        setting"). It is a place to go, not a setting. What stays under Calendar
        here is the one thing that really is a setting: handing your alarms to
        the phone's own calendar app. */
+    /* CARD 200: a phone has no tab bar, so no Focus sessions button - this row is the same switch. It stays on this page. */
+    if (window.__fbSetOn) row(body, 'Focus sessions', window.__fbOn() ? 'on' : 'off', function () { window.__fbSetOn(!window.__fbOn()); fill(); });
     row(body, 'Send to phone calendar', '', function () {
       document.body.setAttribute('data-bb', 'plan');
       if (window.plannerCloseSettings) window.plannerCloseSettings();
