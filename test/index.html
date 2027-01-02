@@ -7980,7 +7980,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2027-01-02 03:13 TEST</span>
+    <span id="buildStamp">build 2027-01-02 03:19 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -55411,7 +55411,7 @@ window.plannerAttachNoteFind = function (bar, area) {
       var old = b.querySelector('.met'), key = m && m.on ? iso + JSON.stringify(m) : '';
       if (old && old.__key === key) return;
       if (old) old.remove();
-      b.classList.toggle('met-has', !!key); b.classList.toggle('met-full', !!key && m.units.every(function (u) { return hit(u, iso); }));
+      b.classList.toggle('met-has', !!key);
       if (!key) return;
       var box = el('div', 'met'); box.__key = key;
       m.units.forEach(function (u) {
@@ -55526,7 +55526,6 @@ window.plannerAttachNoteFind = function (bar, area) {
   '.met-pips{display:inline-flex;gap:3px;flex:none;vertical-align:middle}.met-pips i{width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #717b8c}.met-pips i.f{background:#6db3ff;box-shadow:none}.met-pips i.p{background:linear-gradient(90deg,#6db3ff var(--p),transparent 0);box-shadow:inset 0 0 0 1.5px #6db3ff}.met-pips.bars{gap:2px}.met-pips.bars i{width:11px;height:8px;border-radius:2px}.met-pips.many{gap:2px}.met-pips.many i{width:7px;height:7px}.met-pips.bars.many i{width:6px;height:10px}' +
   '.met-tick{flex:none;display:flex}.met-tick svg{width:13px}.met-tick circle{fill:#6db3ff}.met-tick path{stroke:#15202d}' +
   '@container (max-width:190px){.met-l{flex-wrap:wrap;gap:0 4px;margin-bottom:3px;line-height:16px}.met-l .met-pips{order:3;width:100%;margin-right:2px}.met-l .met-pips.bars i{width:10px;height:5px}.met-l .met-t{max-width:calc(100% - 17px)}}' +
-  '.tgevent.met-full:not(#a):not(#b):not(#c){background:#225293 !important;color:#fff !important}.met-full .met-l,.met-full b.on{color:#fff}.met-full .met-pips i.f{background:#fff}.met-full .met-tick circle{fill:#fff}.met-full .met-tick path{stroke:#225293}' +
   '.met-sw{flex:none;width:38px;height:22px;border:0;padding:0;border-radius:11px;cursor:pointer;background:radial-gradient(circle at 11px 11px,#c3cad6 7.5px,transparent 8px) #3b424e}.met-sw[aria-checked=true]{background:radial-gradient(circle at 27px 11px,#fff 7.5px,transparent 8px) #4c9aff}' +
   '.met-mrow{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 12px;font-size:13px;color:var(--text);border-radius:6px;cursor:pointer}.met-mrow:hover{background:var(--surface-2)}.met-mrow span{white-space:nowrap}.inday .met-sw{width:32px;height:18px;background:radial-gradient(circle at 9px 9px,#c3cad6 6px,transparent 6.5px) #3b424e}.inday .met-sw[aria-checked=true]{background:radial-gradient(circle at 23px 9px,#fff 6px,transparent 6.5px) #4c9aff}.inday .met-mrow,.inday .met-log{padding-left:8px;padding-right:4px}.met-log{padding:2px 12px 6px;font-size:12px;color:var(--t-2)}' +
   '.met-pm{display:flex;align-items:center;gap:4px;margin-top:2px}.met-b{width:28px;height:28px;padding:0;border:1px solid #4d566b;border-radius:6px;background:#242830;color:#e8eaed;font-size:16px;line-height:1;cursor:pointer;flex:none}.met-b.plus{background:#4c9aff;border-color:#4c9aff;color:#0d1a2b}.met-n{width:30px;height:28px;padding:0;border:0;background:none;color:#e8eaed;text-align:center;font:600 13px inherit;appearance:textfield;-moz-appearance:textfield}.met-n::-webkit-inner-spin-button{display:none}.met-of{color:var(--t-2);font-size:12px;white-space:nowrap}.met-log .met-pm{justify-content:space-between}.met-log .met-n{width:24px}' +
