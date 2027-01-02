@@ -7980,7 +7980,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2027-01-02 05:11 TEST</span>
+    <span id="buildStamp">build 2027-01-02 06:15 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -16546,7 +16546,7 @@ function surfaceArrivals() {
       /* CARD 202, operator 2027-01-01: "for reschedule its off, it should be bigger to have the same look". Open, it is
          its usual one line. CARD 203: "when there is space ... it must move to the right, the side only applies to the saturday
          line" - the left edge stays put, and it moves left only as far as the window's edge makes it. */
-      var wide = narrow && !!menu.querySelector('.actmenu-resched.open:not(.actmenu-snooze)');
+      var wide = narrow && !!menu.querySelector('.actmenu-resched.open:not(.actmenu-snooze), .met-menu.on');
       menu.classList.toggle('inday', narrow && !grow && !wide);
       menu.style.width = narrow && !grow && !wide ? Math.max(96, Math.floor(c.width - 6)) + 'px' : '';
       menu.style.left = '0px';                         /* measured with room around it, or the edge squeezes it */
@@ -55461,6 +55461,9 @@ window.plannerAttachNoteFind = function (bar, area) {
     w.appendChild(a); w.appendChild(v); w.appendChild(s); w.appendChild(b); w.__of = s; return w;
   }
 
+  /* card 207: done and goal share one box: 3 of 5 */
+  function join(p, goal) { var x = el('div', 'met-nm'), v = p.querySelector('.met-n'); p.insertBefore(x, v); x.appendChild(v); x.appendChild(p.__of); x.appendChild(goal); x.addEventListener('click', function (e) { if (!e.target.matches('input')) v.focus(); }); }
+
   /* ---- 2. the three-dots menu: one new line above Delete ---- */
   function addToMenu(menu) {
     if (menu.querySelector('.met-menu')) return;
@@ -55468,8 +55471,9 @@ window.plannerAttachNoteFind = function (bar, area) {
     var wrap = el('div', 'met-menu'), row = el('div', 'met-mrow'), logs = el('div', 'met-logs');
     function commit() { window.Store.save(); paint(); }
     function rows() {
-      logs.textContent = ''; var m = node(id) && node(id).metrics; if (!m || !m.on) return;
-      m.units.forEach(function (u) { var r = el('div', 'met-log'), p = pm(u, iso, commit, true); p.__of.remove(); r.appendChild(el('span', '', u.unit + ' · goal ' + n(u.goal))); r.appendChild(p); logs.appendChild(r); });
+      logs.textContent = ''; var m = node(id) && node(id).metrics; wrap.classList.toggle('on', !!(m && m.on)); if (!m || !m.on) return;
+      logs.appendChild(el('div', 'met-when', 'Done ' + dayName(iso)));
+      m.units.forEach(function (u) { var r = el('div', 'met-log'), p = pm(u, iso, commit, true); join(p, el('span', 'met-goal', n(u.goal))); r.appendChild(el('span', 'met-name', u.unit)); r.appendChild(p); logs.appendChild(r); });
     }
     function fit() { if (menu.__fitDay) menu.__fitDay(); }
     row.appendChild(el('span', '', 'Show metrics'));
@@ -55517,10 +55521,13 @@ window.plannerAttachNoteFind = function (bar, area) {
         if (k[0] !== 'nums') b.appendChild(pips({ goal: 3, log: { x: 2 } }, 'x', k[0])); b.appendChild(document.createTextNode(k[1]));
         b.onclick = function (e) { e.preventDefault(); m.look = k[0]; draw(); }; seg.appendChild(b);
       });
-      if (m.units.length) { body.appendChild(seg); body.appendChild(el('div', 'met-day', 'Done ' + dayName(iso))); }
+      if (m.units.length) {
+        var cr = el('div', 'met-wr'), cs = el('span', '', 'Show on the calendar'); cs.appendChild(el('small', '', 'The same switch as in the three dots')); cr.appendChild(cs);
+        cr.appendChild(toggle(m.on, function (on, b) { m.on = on; b.setAttribute('aria-checked', String(on)); }, 'Show on the calendar')); body.appendChild(cr);
+        body.appendChild(seg); body.appendChild(el('div', 'met-day', 'Done ' + dayName(iso))); }
       m.units.forEach(function (u) {
         var r = el('div', 'met-row'), s = unitSel(u), p = pm(u, iso, sum), g = el('input', 'met-n goal');
-        g.type = 'number'; g.min = 0; g.step = 'any'; g.value = n(u.goal); g.setAttribute('aria-label', u.unit + ' goal'); g.addEventListener('input', function () { u.goal = num(g.value); sum(); }); p.insertBefore(g, p.lastChild);
+        g.type = 'number'; g.min = 0; g.step = 'any'; g.value = n(u.goal); g.setAttribute('aria-label', u.unit + ' goal'); g.addEventListener('input', function () { u.goal = num(g.value); sum(); }); join(p, g);
         s.addEventListener('change', function () {
           if (s.value === '*own') return own(u); if (s.value === '*del') m.units.splice(m.units.indexOf(u), 1);
           else { u.unit = s.value; if (!Object.keys(u.log || {}).length) u.goal = U[u.unit][0]; } draw(); });
@@ -55528,7 +55535,7 @@ window.plannerAttachNoteFind = function (bar, area) {
       });
       var add = unitSel(null); add.addEventListener('change', function () { var u = { unit: 'units', goal: 1, log: {} }, v = add.value; if (!v) return; if (!m.units.length) m.on = true; m.units.push(u); if (v === '*own') return own(u); u.unit = v; u.goal = U[v][0]; draw(); }); body.appendChild(add);
       if (!m.units.length) return;
-      var wr = el('div', 'met-wr'); wr.appendChild(el('span', '', 'Show weekly result')); wr.appendChild(toggle(m.week.on, function (on) { m.week.on = on; draw(); }, 'Show weekly result')); body.appendChild(wr);
+      var wr = el('div', 'met-wr'), ws = el('span', '', 'Show weekly result'); ws.appendChild(el('small', '', 'One line under the counts, for this routine')); wr.appendChild(ws); wr.appendChild(toggle(m.week.on, function (on) { m.week.on = on; draw(); }, 'Show weekly result')); body.appendChild(wr);
       if (m.week.on) { var f = el('div', 'met-fs'), wk = weekOf(iso);
         f.appendChild(field('So far', n(num(m.week.got[wk])), 'number', function (v) { m.week.got[wk] = v; })); f.appendChild(field('Goal', n(m.week.goal), 'number', function (v) { m.week.goal = v; }));
         f.appendChild(field('Unit', m.week.unit, 'text', function (v) { m.week.unit = v; })); f.appendChild(field('Words', m.week.words, 'text', function (v) { m.week.words = v; })); body.appendChild(f); }
@@ -55561,7 +55568,7 @@ window.plannerAttachNoteFind = function (bar, area) {
       var ea = x.matches('.ea[data-edit-id]') ? x : x.querySelector('.ea[data-edit-id]'); if (ea) addToEdit(ea); }); });
   }).observe(document.body, { childList: true, subtree: true });
 
-  var css = '.met-log .met-n.ask{flex:1;min-width:0;width:0;background:#16181c;border:1px solid #4d566b;border-radius:6px;cursor:text}.met-log .met-n.ask:focus{border-color:#4c9aff;outline:0}.met-b.plus.ok{background:#4c9aff;border-color:#4c9aff;color:#fff}' + '.met-head{cursor:pointer;min-height:52px;box-sizing:border-box}.met-sum{margin-left:auto;color:#6db3ff;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.met-head:after{content:"";flex:none;border:4px solid transparent;border-top-color:#6db3ff;margin:4px 0 0 10px}.met-head[aria-expanded=true]:after{transform:rotate(180deg);margin-top:-4px}.met-row .met-n.met-n{width:64px}' + '.tgevent.met-has{display:block !important}.met-has .tgevent-title{padding-right:18px}.met{width:100%;container-type:inline-size;font-size:13px;line-height:19px;font-weight:500;white-space:nowrap;pointer-events:none}.met-l{display:flex;align-items:center;gap:6px;overflow:hidden}.met-t{overflow:hidden;text-overflow:ellipsis}.met-w{overflow-wrap:normal;word-break:normal}.met b{font-weight:inherit}.met b.on,.met-l.hit{color:#6db3ff}.met-w{white-space:normal;line-height:17px}' +
+  var css = '.met-nm{display:flex;align-items:center;justify-content:center;gap:5px;height:36px;border:1px solid #4d566b;border-radius:6px;background:#16181c;cursor:text;padding:0 6px;box-sizing:border-box;flex:none;width:136px}.met-nm:focus-within{border-color:#4c9aff}.met-nm .met-n.met-n.met-n{border:0 !important;background:none !important;box-shadow:none !important;padding:0 !important;height:30px;width:48px;flex:none;outline:0;text-align:center}.met-log .met-goal{width:48px}.met-nm .met-of{font-size:12px}.met-goal{min-width:24px;text-align:center;color:#e8eaed;font-weight:600;font-size:13px}.met-menu.on{width:320px;max-width:calc(100vw - 24px)}.met-log{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 12px}.met-log .met-pm{margin:0;gap:6px}.met-log .met-b{width:36px;height:36px}.met-name{font-size:14px;font-weight:600;color:#e8eaed;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.met-when{padding:2px 12px 4px;font-size:12px;color:#9aa0a8}.met-menu.on .met-logs{padding-bottom:6px}.met-wr small{display:block;font-size:12px;color:#9aa0a8;font-weight:400;margin-top:1px}.met-wr{color:#e8eaed;gap:14px}.met-wr>span{flex:1;min-width:0}.met-wr>button{flex:none}' + '.met-b.plus.ok{background:#4c9aff;border-color:#4c9aff;color:#fff}' + '.met-head{cursor:pointer;min-height:52px;box-sizing:border-box}.met-sum{margin-left:auto;color:#6db3ff;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.met-head:after{content:"";flex:none;border:4px solid transparent;border-top-color:#6db3ff;margin:4px 0 0 10px}.met-head[aria-expanded=true]:after{transform:rotate(180deg);margin-top:-4px}.met-row .met-n.met-n{width:64px}' + '.tgevent.met-has{display:block !important}.met-has .tgevent-title{padding-right:18px}.met{width:100%;container-type:inline-size;font-size:13px;line-height:19px;font-weight:500;white-space:nowrap;pointer-events:none}.met-l{display:flex;align-items:center;gap:6px;overflow:hidden}.met-t{overflow:hidden;text-overflow:ellipsis}.met-w{overflow-wrap:normal;word-break:normal}.met b{font-weight:inherit}.met b.on,.met-l.hit{color:#6db3ff}.met-w{white-space:normal;line-height:17px}' +
   '.met-pips{display:inline-flex;gap:3px;flex:none;vertical-align:middle}.met-pips i{width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #717b8c}.met-pips i.f{background:#6db3ff;box-shadow:none}.met-pips i.p{background:linear-gradient(90deg,#6db3ff var(--p),transparent 0);box-shadow:inset 0 0 0 1.5px #6db3ff}.met-pips.bars{gap:2px}.met-pips.bars i{width:11px;height:8px;border-radius:2px}.met-pips.many{gap:2px}.met-pips.many i{width:7px;height:7px}.met-pips.bars.many i{width:6px;height:10px}' +
   '.met-tick{flex:none;display:flex}.met-tick svg{width:13px}.met-tick circle{fill:#6db3ff}.met-tick path{stroke:#15202d}' +
   '@container (max-width:190px){.met-l{flex-wrap:wrap;gap:0 4px;margin-bottom:3px;line-height:16px}.met-l .met-pips{order:3;width:100%;margin-right:2px}.met-l .met-pips.bars i{width:10px;height:5px}.met-l .met-t{max-width:calc(100% - 17px)}}' +
