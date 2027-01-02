@@ -7980,7 +7980,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2027-01-01 20:26 TEST</span>
+    <span id="buildStamp">build 2027-01-01 21:16 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -15129,8 +15129,13 @@ function surfaceArrivals() {
     });
     hostEl.appendChild(add);
 
+    var was204 = Object.keys(chosen);
     return function commit() {
-      node.tags = Object.keys(chosen).sort();
+      /* card 204: only what was ticked or unticked here; tags changed on the other device stay */
+      var add204 = Object.keys(chosen).filter(function (t) { return was204.indexOf(t) < 0; }), off204 = was204.filter(function (t) { return !chosen[t]; });
+      if (!add204.length && !off204.length) return node.tags;
+      node.tags = (node.tags || []).filter(function (t) { return off204.indexOf(t) < 0 && add204.indexOf(t) < 0; }).concat(add204).sort();
+      was204 = Object.keys(chosen);
       window.Store.save();
       window.renderAll();
       return node.tags;
@@ -15488,7 +15493,21 @@ function surfaceArrivals() {
     };
     window.__eaRedrawSubs = function () { drawSubs(); };
     /* CARD 151: called when the planner's data is swapped by a sync; only while this list is on screen */
-    window.__eaOnDataSwap = function () { if (list.isConnected) drawSubs(); };
+    window.__eaOnDataSwap = function () { if (list.isConnected) drawWhenFree(); };
+    /* CARD 204: what arrives from the other device never redraws this list under a name being typed or a row being dragged */
+    var subDown = false, subWait = null;
+    function subBusy() {
+      var a = document.activeElement;
+      return subDown || list.classList.contains('ea-dragging') || !!(a && a !== list && list.contains(a) && (a.isContentEditable || /^(input|textarea)$/i.test(a.tagName)));
+    }
+    function drawWhenFree() {
+      if (!subBusy()) { drawSubs(); return; }
+      if (subWait) return;
+      subWait = setInterval(function () {
+        if (!list.isConnected) { clearInterval(subWait); subWait = null; return; }
+        if (!subBusy()) drawSubs();
+      }, 250);
+    }
     /* CARD 118: the gear menu is built in a different module and needs to know
        WHICH task is open to snooze it. `id` is a closure local here, exactly
        like showFuture/drawSubs above, so it is published the same proven way
@@ -15499,6 +15518,11 @@ function surfaceArrivals() {
     subWrap.appendChild(subHead);
     var list = document.createElement('div');
     list.className = 'ea-sublist';
+    list.addEventListener('pointerdown', function () {
+      subDown = true;
+      function up() { subDown = false; window.removeEventListener('pointerup', up, true); window.removeEventListener('pointercancel', up, true); window.removeEventListener('dragend', up, true); }
+      window.addEventListener('pointerup', up, true); window.addEventListener('pointercancel', up, true); window.addEventListener('dragend', up, true);
+    }, true);
 
     /* ============================================================== 2026-10-16
        Operator: "for the subtasks... it must show on the priority tree. And I want
@@ -15537,6 +15561,7 @@ function surfaceArrivals() {
     }
 
     function drawSubs() {
+      if (subWait) { clearInterval(subWait); subWait = null; }      /* card 204 */
       __eaFreshNode();                 /* CARD 151 */
       list.textContent = '';
       paintChip();
@@ -15745,6 +15770,7 @@ function surfaceArrivals() {
             var v = String(ttl.textContent || '').replace(/^\s+|\s+$/g, '');
             if (!v) { ttl.textContent = prevTitle; return; }
             if (v === child.title) return;
+            if (v === prevTitle) { ttl.textContent = prevTitle = child.title || ''; return; }      /* card 204: nothing typed - the other device's new name stays */
             child.title = v;
             prevTitle = v;
             if (window.Store) window.Store.save();
@@ -16160,7 +16186,7 @@ function surfaceArrivals() {
             return r;
           }
           var now = sig();
-          if (now !== last) { last = now; drawSubs(); }
+          if (now !== last) { last = now; if (window.__arrived) drawWhenFree(); else drawSubs(); }
         } catch (e) {}
         return r;
       };
@@ -24456,6 +24482,7 @@ function firstConnect(remote, rAt, lAt) {
       var c = {}; for (var k in a) { if (a.hasOwnProperty(k)) c[k] = a[k]; } return c;
     });
     pendingWas = alMark(pending); pendingId = id;      /* card 199: what this window started with */
+    pendingBase = JSON.parse(JSON.stringify(pending));
     var rows = (document.querySelector('.modal .ea') || document)
                  .querySelectorAll('.ea-row'), host = null, i, lab;
     for (i = 0; i < rows.length; i++) {
@@ -24501,7 +24528,26 @@ function firstConnect(remote, rAt, lAt) {
      Set, 0 after Save, and the Alarms tab empty afterwards - exactly what the
      operator reported.
      Anything that adds an alarm while the dialog is open calls __alAdd. */
-  var pendingWas = '', pendingId = null;
+  var pendingWas = '', pendingId = null, pendingBase = [];
+  /* CARD 204, operator 2027-01-01 "approve all 5 things": the planner only changes what you changed. `now` = the exact alarms the task
+     holds at this moment (maybe newer, from the other device). Added, changed or removed in this window -> that; the rest stays. */
+  function mergeAt(now) {
+    function at(l) { return (l || []).filter(function (a) { return a && (!a.kind || a.kind === 'at'); }); }
+    function by(l) { var m = {}; l.forEach(function (a) { if (a.id != null) m[a.id] = a; }); return m; }
+    var mine = at(pending), had = by(at(pendingBase)), have = by(mine), cur = at(now), seen = {}, out = [];
+    cur.forEach(function (a) {
+      if (a.id == null) return;
+      seen[a.id] = 1;
+      if (had[a.id] && !have[a.id]) return;                                                  /* removed here */
+      out.push(have[a.id] && (!had[a.id] || alMark([have[a.id]]) !== alMark([had[a.id]])) ? have[a.id] : a);
+    });
+    mine.forEach(function (a) {
+      if (a.id != null && seen[a.id]) return;
+      if (a.id != null && had[a.id] && alMark([a]) === alMark([had[a.id]])) return;          /* removed on the other device */
+      out.push(a);
+    });
+    return out;
+  }
   function alMark(l) { return JSON.stringify((l || []).filter(function (a) { return a && a.kind === 'at'; }).map(function (a) { return [a.id, a.date, a.time, !!a.hideFromCal]; })); }
   window.__alChanged = function (id) { return pendingId !== id || alMark(pending) !== pendingWas; };
   window.__alPending = function () { return pending; };
@@ -24533,19 +24579,16 @@ function firstConnect(remote, rAt, lAt) {
 
        Same one-owner rule as the Save handler: this module owns the DATED
        alarms, the chips own the relative ones. Merge rather than replace. */
-    if (pending && pending.length) {
+    /* card 204: nothing changed here = nothing written; the row is drawn from the task as it is now */
+    if (pending && pendingId === alCurrentId && window.__alChanged(alCurrentId)) {
       var keepRel = [], cur = (f.node.reminder ? window.alarmsOf(f.node) : f.node.reminders) || [], ri;      /* card 196: the old single reminder counts too */
       for (ri = 0; ri < cur.length; ri++) {
         if (cur[ri] && cur[ri].kind && cur[ri].kind !== 'at') keepRel.push(cur[ri]);
       }
       var onlyAt = [];
-      for (ri = 0; ri < pending.length; ri++) {
-        if (pending[ri] && pending[ri].kind === 'at' && pending[ri].date) {
-          onlyAt.push(pending[ri]);
-        }
-      }
+      mergeAt(cur).forEach(function (a) { if (a.kind === 'at' && a.date) onlyAt.push(a); });
       f.node.reminders = keepRel.concat(onlyAt);
-      if (!f.node.reminder) f.node.reminder = { lead: 10, mode: 'sound', armed: false };      /* card 196 */
+      if (onlyAt.length && !f.node.reminder) f.node.reminder = { lead: 10, mode: 'sound', armed: false };      /* card 196 */
     }
     var rows = (document.querySelector('.modal .ea') || document)
                  .querySelectorAll('.ea-row'), host = null, i, lab;
@@ -24558,6 +24601,8 @@ function firstConnect(remote, rAt, lAt) {
     if (old && old.parentNode) old.parentNode.removeChild(old);
     /* CARD 122: repaint into the panel's exact-time section when it exists */
     var exactHost2 = host.querySelector('.rem2-exact');
+    pending = (window.alarmsOf(f.node) || []).map(function (a) { var c = {}; for (var k in a) { if (a.hasOwnProperty(k)) c[k] = a[k]; } return c; });
+    pendingWas = alMark(pending); pendingId = alCurrentId; pendingBase = JSON.parse(JSON.stringify(pending));      /* card 204 */
     (exactHost2 || host).appendChild(build(f.node));
     if (window.__rem2Sync) { try { window.__rem2Sync(); } catch (_) {} }
     return true;
@@ -24626,9 +24671,7 @@ function firstConnect(remote, rAt, lAt) {
             if (cur[ri] && cur[ri].kind && cur[ri].kind !== 'at') keepRel.push(cur[ri]);
           }
           var onlyAt = [];
-          for (var ai = 0; ai < want.length; ai++) {
-            if (!want[ai] || !want[ai].kind || want[ai].kind === 'at') onlyAt.push(want[ai]);
-          }
+          onlyAt = want === pending ? mergeAt(cur) : want.filter(function (a) { return a && (!a.kind || a.kind === 'at'); });      /* card 204 */
           g.node.reminders = keepRel.concat(onlyAt);
           want = g.node.reminders;
           /* ================================================ CARD 121, 2026-12-02
@@ -31075,6 +31118,8 @@ if (r.freq === 'yearly') {
     label();
     return e;
   }
+  /* card 204: called just before something that arrived is merged - what was typed here and not saved yet gets its own line in Undo */
+  window.__undoBefore = function () { if (!restoring) { try { record(); } catch (e) {} } };
   /* the other device's changes have arrived: nobody's to undo here */
   window.__undoAfter = function () { if (prev !== null && !restoring) prev = snap(); };
 
@@ -32288,7 +32333,9 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
               window.__tookIn(merged);   /* card 190 */
               try { localStorage.setItem('planner.data.v1', JSON.stringify(merged)); } catch (e) {}
               try { if (typeof window.Store.emit === 'function') window.Store.emit(); } catch (e) {}
+              window.__arrived = true;      /* card 204 */
               if (typeof window.renderAll === 'function') { try { window.renderAll(); } catch (e) {} }
+              window.__arrived = false;
             }
           }
           resolve(true);
@@ -32361,9 +32408,12 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
            Merging with an empty local copy yields the remote anyway, so the replace branch
            bought nothing and cost data. There is no path here that discards local work. */
         window.stampClocks();                          /* card 190: this device's own changes first... */
+        if (window.__undoBefore) window.__undoBefore();      /* card 204 */
+        var was204 = canonSig(window.Store.data);
         window.Store.data = (typeof window.mergePlanner === 'function')
           ? window.__sameTasks(window.Store.data, window.mergePlanner(window.Store.data, remote))
           : remote;
+        var new204 = canonSig(window.Store.data) !== was204;
         window.__tookIn(window.Store.data);            /* ...then what arrived is known, not edited here */
         try { if (window.__fbMend) window.__fbMend(); } catch (e) {}
         /* this device now holds everything in that cloud copy */
@@ -32376,7 +32426,11 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
         } else {
           try { localStorage.setItem('planner.data.v1', JSON.stringify(window.Store.data)); } catch (e) {}
         }
-        if (typeof window.renderAll === 'function') window.renderAll();
+        /* CARD 204: nothing new arrived and a task is open = nothing to draw again. Drawing everything stopped the page for about half a
+           second while the first words were typed. */
+        if (!new204 && document.querySelector('.modal .ea')) return true;
+        window.__arrived = true;
+        try { if (typeof window.renderAll === 'function') window.renderAll(); } finally { window.__arrived = false; }
         return true;
       }).then(undefined, function (err) {
         if (typeof window.toast === 'function' && !quietError(err)) window.toast(friendly(err), 'err');
@@ -32427,6 +32481,7 @@ nesting to 20 levels, so the whole tree is serialised rather than stored as nest
          2026-09-21, after the same report three times. */
       if (window.__dropDemoIfReal) window.__dropDemoIfReal(remote);
       window.stampClocks();                            /* card 190: as in pull() */
+      if (window.__undoBefore) window.__undoBefore();      /* card 204 */
       var before = canonSig(window.Store.data);
       var merged = window.mergePlanner(window.Store.data, remote);
       setBase(uid, remoteV);
