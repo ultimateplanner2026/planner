@@ -7980,7 +7980,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2027-01-02 03:27 TEST</span>
+    <span id="buildStamp">build 2027-01-02 03:34 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -16546,7 +16546,7 @@ function surfaceArrivals() {
       /* CARD 202, operator 2027-01-01: "for reschedule its off, it should be bigger to have the same look". Open, it is
          its usual one line. CARD 203: "when there is space ... it must move to the right, the side only applies to the saturday
          line" - the left edge stays put, and it moves left only as far as the window's edge makes it. */
-      var wide = narrow && !!menu.querySelector('.actmenu-resched.open:not(.actmenu-snooze), .met-menu.open');
+      var wide = narrow && !!menu.querySelector('.actmenu-resched.open:not(.actmenu-snooze)');
       menu.classList.toggle('inday', narrow && !grow && !wide);
       menu.style.width = narrow && !grow && !wide ? Math.max(96, Math.floor(c.width - 6)) + 'px' : '';
       menu.style.left = '0px';                         /* measured with room around it, or the edge squeezes it */
@@ -55371,7 +55371,9 @@ window.plannerAttachNoteFind = function (bar, area) {
    Optional per task. node.metrics = { on, look: 'bars'|'dots'|'nums',
      units: [{ unit, goal, log: { 'YYYY-MM-DD': n } }],
      week: { on, got: { '<first day of week>': n }, goal, unit, words } }
-   Two places: the calendar block and its three-dots menu. 2027-01-02, their words: "not inside the routine task when its open". */
+   Three places: the calendar block, its three-dots menu (the switch: show it on the CALENDAR or not), and the Edit window,
+     where a routine always has its metrics, whatever the switch says. 2027-01-02, their words: "i just clicked don't show metrics on the
+     front page, but that only for the front page not inside the edit". Only for tasks that repeat, or that already have metrics. */
 (function () {
   'use strict';
   var G = { Business: { calls: [5, 1], messages: [10, 1], offers: [2, 1], listings: [3, 1], deals: [2, 1], bookings: [2, 1], viewings: [2, 1], posts: [1, 1], emails: [10, 1] },
@@ -55388,7 +55390,9 @@ window.plannerAttachNoteFind = function (bar, area) {
   function hit(u, iso) { return u.goal > 0 && got(u, iso) >= u.goal; }
   function step(u) { return U[u.unit] ? U[u.unit][1] : u.goal >= 100 ? 10 : u.goal >= 20 ? 5 : 1; }
   function weekOf(iso) { var d = window.parseISO(iso); d.setDate(d.getDate() - d.getDay()); return window.isoOf(d); }
+  function mine(nd) { return !!(nd.repeat || (nd.metrics && nd.metrics.units.length)); }
   function today() { return window.todayISO(); }
+  function dayName(iso) { return iso === today() ? 'today' : window.parseISO(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }); }
   function fresh() { return { on: false, look: 'bars', units: [{ unit: 'minutes', goal: 30, log: {} }], week: { on: false, got: {}, goal: 60, unit: 'k', words: 'so far this week!' } }; }
 
   /* ---- the small marks: one per count up to 10, else five that fill bit by bit ---- */
@@ -55451,19 +55455,17 @@ window.plannerAttachNoteFind = function (bar, area) {
   /* ---- 2. the three-dots menu: one new line above Delete ---- */
   function addToMenu(menu) {
     if (menu.querySelector('.met-menu')) return;
-    var id = last.id, nd = node(id), iso = last.iso || today(); if (!nd) return;
+    var id = last.id, nd = node(id), iso = last.iso || today(); if (!nd || !mine(nd)) return;
     var wrap = el('div', 'met-menu'), row = el('div', 'met-mrow'), logs = el('div', 'met-logs');
     function commit() { window.Store.save(); paint(); }
     function rows() {
       logs.textContent = ''; var m = node(id) && node(id).metrics; if (!m || !m.on) return;
       m.units.forEach(function (u) { var r = el('div', 'met-log'), p = pm(u, iso, commit); p.__of.textContent = '/ ' + n(u.goal); r.appendChild(el('span', '', u.unit)); r.appendChild(p); logs.appendChild(r); });
-      var open = el('button', 'met-open', 'Units and goals'); open.setAttribute('aria-expanded', 'false'); logs.appendChild(open);
-      open.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); logs.textContent = ''; wrap.classList.add('open'); setUp(logs, id, iso, commit, function () { wrap.classList.remove('open'); rows(); fit(); }, fit); fit(); });
     }
     function fit() { if (menu.__fitDay) menu.__fitDay(); }
     row.appendChild(el('span', '', 'Show metrics'));
     row.appendChild(toggle(nd.metrics && nd.metrics.on, function (on, b) {
-      var x = node(id); if (!x) return; if (!x.metrics) x.metrics = fresh(); x.metrics.on = on; b.setAttribute('aria-checked', String(on)); commit(); wrap.classList.remove('open'); rows(); fit();
+      var x = node(id); if (!x) return; if (!x.metrics) x.metrics = fresh(); x.metrics.on = on; b.setAttribute('aria-checked', String(on)); if (on && !x.metrics.units.length) x.metrics.units = fresh().units; commit(); rows(); fit();
     }, 'Show metrics'));
     row.addEventListener('click', function (e) { if (e.target.closest('.met-sw')) return; e.stopPropagation(); row.querySelector('.met-sw').click(); });
     wrap.appendChild(row); wrap.appendChild(logs); rows();
@@ -55472,57 +55474,79 @@ window.plannerAttachNoteFind = function (bar, area) {
     if (menu.__fitDay) menu.__fitDay();
   }
 
-  /* ---- 3. units and goals, inside the same menu; every change is kept at once ---- */
-  function setUp(host, id, iso, commit, back, fit) {
-    var m = node(id).metrics, body = el('div', 'met-body'); host.appendChild(body);
+  /* ---- 3. Edit Activity: nothing is kept until Save ---- */
+  function addToEdit(ea) {
+    if (ea.querySelector('.met-edit')) return;
+    var id = ea.getAttribute('data-edit-id'), nd = node(id); if (!nd || !mine(nd)) return;
+    var m = nd.metrics ? JSON.parse(JSON.stringify(nd.metrics)) : Object.assign(fresh(), { units: [] }), was = JSON.stringify(nd.metrics || null), iso = last.id === id && last.iso ? last.iso : today();
+    var sec = el('div', 'met-edit'), head = el('div', 'ea-sectionhead', 'Metrics'), body = el('div', 'met-body');
+    sec.appendChild(head); sec.appendChild(body);
     function unitSel(u) {
       var s = el('select', 'ea-input met-u'), o;
       s.setAttribute('aria-label', u ? 'Unit' : 'Add another unit');
-      if (!u) { o = el('option', '', 'Add another unit'); o.value = ''; s.appendChild(o); }
+      if (!u) { o = el('option', '', m.units.length ? 'Add another unit' : 'Add a unit'); o.value = ''; s.appendChild(o); }
       else if (!U[u.unit]) s.appendChild(el('option', '', u.unit));
       Object.keys(G).forEach(function (g) { var og = el('optgroup'); og.label = g; Object.keys(G[g]).forEach(function (k) { og.appendChild(el('option', '', k)); }); s.appendChild(og); });
       var mo = el('optgroup'); mo.label = 'More'; o = el('option', '', 'Type your own…'); o.value = '*own'; mo.appendChild(o);
-      if (u && m.units.length > 1) { o = el('option', '', 'Remove this unit'); o.value = '*del'; mo.appendChild(o); }
+      if (u) { o = el('option', '', 'Remove this unit'); o.value = '*del'; mo.appendChild(o); }
       s.appendChild(mo); s.value = u ? u.unit : ''; return s;
     }
-    function field(label, val, type, fn) { var l = el('label', 'met-f', label), i = el('input', 'ea-input'); i.type = type; if (type === 'number') { i.min = 0; i.step = 'any'; } i.value = val; i.addEventListener('input', function () { fn(type === 'number' ? num(i.value) : i.value); commit(); }); l.appendChild(i); return l; }
+    function field(label, val, type, fn) { var l = el('label', 'met-f', label), i = el('input', 'ea-input'); i.type = type; if (type === 'number') { i.min = 0; i.step = 'any'; } i.value = val; i.addEventListener('input', function () { fn(type === 'number' ? num(i.value) : i.value); }); l.appendChild(i); return l; }
     function own(u) { draw(); var r = body.querySelectorAll('.met-row')[m.units.indexOf(u)], i = el('input', 'ea-input met-u'); i.maxLength = 24; i.value = U[u.unit] ? '' : u.unit; i.placeholder = 'Your own unit'; r.replaceChild(i, r.firstChild);
-      i.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); i.blur(); } }); i.addEventListener('input', function () { if (i.value.trim()) u.unit = i.value.trim(); }); i.addEventListener('blur', function () { commit(); draw(); }); i.focus(); }
+      i.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); i.blur(); } }); i.addEventListener('input', function () { if (i.value.trim()) u.unit = i.value.trim(); }); i.addEventListener('blur', draw); i.focus(); }
     function draw() {
       body.textContent = '';
       var seg = el('div', 'met-seg');
       [['bars', 'Bars'], ['dots', 'Dots'], ['nums', 'Numbers']].forEach(function (k) {
         var b = el('button', m.look === k[0] ? 'on' : ''); b.setAttribute('aria-pressed', String(m.look === k[0]));
         if (k[0] !== 'nums') b.appendChild(pips({ goal: 3, log: { x: 2 } }, 'x', k[0])); b.appendChild(document.createTextNode(k[1]));
-        b.onclick = function (e) { e.preventDefault(); m.look = k[0]; commit(); draw(); }; seg.appendChild(b);
+        b.onclick = function (e) { e.preventDefault(); m.look = k[0]; draw(); }; seg.appendChild(b);
       });
-      body.appendChild(seg);
+      if (m.units.length) { body.appendChild(seg); body.appendChild(el('div', 'met-day', 'Done ' + dayName(iso))); }
       m.units.forEach(function (u) {
-        var r = el('div', 'met-row'), s = unitSel(u), p = el('label', 'met-pm', 'goal'), g = el('input', 'met-n goal');
-        g.type = 'number'; g.min = 0; g.step = 'any'; g.value = n(u.goal); g.setAttribute('aria-label', u.unit + ' goal'); g.addEventListener('input', function () { u.goal = num(g.value); commit(); }); p.appendChild(g);
+        var r = el('div', 'met-row'), s = unitSel(u), p = pm(u, iso, function () {}), g = el('input', 'met-n goal');
+        g.type = 'number'; g.min = 0; g.step = 'any'; g.value = n(u.goal); g.setAttribute('aria-label', u.unit + ' goal'); g.addEventListener('input', function () { u.goal = num(g.value); }); p.insertBefore(g, p.lastChild);
         s.addEventListener('change', function () {
           if (s.value === '*own') return own(u); if (s.value === '*del') m.units.splice(m.units.indexOf(u), 1);
-          else { u.unit = s.value; if (!Object.keys(u.log || {}).length) u.goal = U[u.unit][0]; } commit(); draw(); });
+          else { u.unit = s.value; if (!Object.keys(u.log || {}).length) u.goal = U[u.unit][0]; } draw(); });
         r.appendChild(s); r.appendChild(p); body.appendChild(r);
       });
-      var add = unitSel(null); add.addEventListener('change', function () { var u = { unit: 'units', goal: 1, log: {} }, v = add.value; if (!v) return; m.units.push(u); if (v === '*own') return own(u); u.unit = v; u.goal = U[v][0]; commit(); draw(); }); body.appendChild(add);
-      var wr = el('div', 'met-wr'); wr.appendChild(el('span', '', 'Show weekly result')); wr.appendChild(toggle(m.week.on, function (on) { m.week.on = on; commit(); draw(); }, 'Show weekly result')); body.appendChild(wr);
+      var add = unitSel(null); add.addEventListener('change', function () { var u = { unit: 'units', goal: 1, log: {} }, v = add.value; if (!v) return; if (!m.units.length) m.on = true; m.units.push(u); if (v === '*own') return own(u); u.unit = v; u.goal = U[v][0]; draw(); }); body.appendChild(add);
+      if (!m.units.length) return;
+      var wr = el('div', 'met-wr'); wr.appendChild(el('span', '', 'Show weekly result')); wr.appendChild(toggle(m.week.on, function (on) { m.week.on = on; draw(); }, 'Show weekly result')); body.appendChild(wr);
       if (m.week.on) { var f = el('div', 'met-fs'), wk = weekOf(iso);
         f.appendChild(field('So far', n(num(m.week.got[wk])), 'number', function (v) { m.week.got[wk] = v; })); f.appendChild(field('Goal', n(m.week.goal), 'number', function (v) { m.week.goal = v; }));
         f.appendChild(field('Unit', m.week.unit, 'text', function (v) { m.week.unit = v; })); f.appendChild(field('Words', m.week.words, 'text', function (v) { m.week.words = v; })); body.appendChild(f); }
-      var ok = el('button', 'met-open', 'Done'); ok.onclick = function (e) { e.preventDefault(); e.stopPropagation(); back(); }; body.appendChild(ok); fit();
     }
     draw();
+    /* only what was changed here is written: a count that came in from another device meanwhile stays */
+    sec.__commit = function () {
+      var x = node(id), b4 = JSON.parse(was); if (!x || JSON.stringify(m) === was || (!b4 && !m.units.length)) return;
+      var out = JSON.parse(JSON.stringify(m)), now = x.metrics;
+      if (now) { if (b4 && b4.on === out.on) out.on = now.on; out.units.forEach(function (u) {
+        function by(z) { return ((z && z.units) || []).filter(function (q) { return q.unit === u.unit; })[0]; }
+        var a = by(b4), c = by(now); if (!a || !c) return; u.log = u.log || {};
+        Object.keys(Object.assign({}, a.log, c.log)).forEach(function (d) { if ((a.log || {})[d] === u.log[d]) { if ((c.log || {})[d] === undefined) delete u.log[d]; else u.log[d] = c.log[d]; } }); }); }
+      if (!out.units.length) out.on = false;
+      x.metrics = out; was = JSON.stringify(m); return true;
+    };
+    var subs = ea.querySelector('.ea-subs'); ea.insertBefore(sec, subs && subs.parentNode === ea ? subs.nextSibling : null);
   }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.modal-footer .modal-btn-primary'), s = b && b.closest('.modal').querySelector('.met-edit');
+    /* kept only once Save really closed the window: a refused Save keeps nothing */
+    if (s && s.__commit) setTimeout(function () { if (!b.isConnected && s.__commit()) { window.Store.save(); paint(); } }, 0);
+  }, true);
 
   function note(e) { var t = e.target.closest && e.target.closest('[data-node-id]'); if (!t) return; var d = t.closest('[data-iso]'); last = { id: t.dataset.nodeId, iso: (d && d.dataset.iso) || (t.closest('#dayView') && window.selectedDate) || null }; }
   document.addEventListener('pointerdown', note, true); document.addEventListener('contextmenu', note, true);
   new MutationObserver(function (rs) {
     rs.forEach(function (r) { r.addedNodes.forEach(function (x) { if (x.nodeType !== 1) return;
-      var mn = x.matches('.actmenu') ? x : null; if (mn && mn.querySelector('.actmenu-item')) addToMenu(mn); }); });
+      var mn = x.matches('.actmenu') ? x : null; if (mn && mn.querySelector('.actmenu-item')) addToMenu(mn);
+      var ea = x.matches('.ea[data-edit-id]') ? x : x.querySelector('.ea[data-edit-id]'); if (ea) addToEdit(ea); }); });
   }).observe(document.body, { childList: true, subtree: true });
 
-  var css = '.met-open{display:block;width:100%;padding:7px 12px;border:0;background:none;color:#6db3ff;font:600 12px inherit;text-align:left;cursor:pointer;border-radius:6px}.met-open:hover{background:var(--surface-2)}.inday .met-open{padding-left:8px}.met-menu.open{width:330px;max-width:calc(100vw - 24px)}.met-row label.met-pm{font-size:12px;color:#9aa0a8;gap:8px;width:auto!important}.met-row .met-n.goal{width:58px;border:1px solid #3a414d;border-radius:6px;background:#16181c}' + '.tgevent.met-has{display:block !important}.met-has .tgevent-title{padding-right:18px}.met{width:100%;container-type:inline-size;font-size:13px;line-height:19px;font-weight:500;white-space:nowrap;pointer-events:none}.met-l{display:flex;align-items:center;gap:6px;overflow:hidden}.met-t{overflow:hidden;text-overflow:ellipsis}.met-w{overflow-wrap:normal;word-break:normal}.met b{font-weight:inherit}.met b.on,.met-l.hit{color:#6db3ff}.met-w{white-space:normal;line-height:17px}' +
+  var css = '.tgevent.met-has{display:block !important}.met-has .tgevent-title{padding-right:18px}.met{width:100%;container-type:inline-size;font-size:13px;line-height:19px;font-weight:500;white-space:nowrap;pointer-events:none}.met-l{display:flex;align-items:center;gap:6px;overflow:hidden}.met-t{overflow:hidden;text-overflow:ellipsis}.met-w{overflow-wrap:normal;word-break:normal}.met b{font-weight:inherit}.met b.on,.met-l.hit{color:#6db3ff}.met-w{white-space:normal;line-height:17px}' +
   '.met-pips{display:inline-flex;gap:3px;flex:none;vertical-align:middle}.met-pips i{width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #717b8c}.met-pips i.f{background:#6db3ff;box-shadow:none}.met-pips i.p{background:linear-gradient(90deg,#6db3ff var(--p),transparent 0);box-shadow:inset 0 0 0 1.5px #6db3ff}.met-pips.bars{gap:2px}.met-pips.bars i{width:11px;height:8px;border-radius:2px}.met-pips.many{gap:2px}.met-pips.many i{width:7px;height:7px}.met-pips.bars.many i{width:6px;height:10px}' +
   '.met-tick{flex:none;display:flex}.met-tick svg{width:13px}.met-tick circle{fill:#6db3ff}.met-tick path{stroke:#15202d}' +
   '@container (max-width:190px){.met-l{flex-wrap:wrap;gap:0 4px;margin-bottom:3px;line-height:16px}.met-l .met-pips{order:3;width:100%;margin-right:2px}.met-l .met-pips.bars i{width:10px;height:5px}.met-l .met-t{max-width:calc(100% - 17px)}}' +
