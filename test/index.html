@@ -6794,7 +6794,8 @@ padding:0 14px;font-family:ui-sans-serif,system-ui,sans-serif;line-height:34px}
 .modal .ea .nb-tool [data-tool="clear"], .modal .ea button.nb-clear { display:none !important; }
 .modal .ea .ea-tags, .modal .ea .tags-row { display:none !important; }
 /* Subtasks gets its own scroll so the dialog does not grow */
-.modal .ea .ea-subs { max-height: 190px; overflow-y: auto; }
+.modal .ea .ea-subs { max-height: none; overflow: visible; }
+.modal .ea .ea-subs > .ea-sublist { max-height: 190px; overflow-y: auto; flex: none; }
 
 /* The reschedule popup showed three months; two is enough and keeps it on screen. */
 .sd-months > *:nth-child(3), .rs-months > *:nth-child(3),
@@ -7980,7 +7981,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2027-01-02 07:10 TEST</span>
+    <span id="buildStamp">build 2027-01-02 07:20 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -21435,7 +21436,7 @@ function firstConnect(remote, rAt, lAt) {
 
   /* card 190: everything else a task stores - its repeat rule, alarms, formatted note, goal fields... Empty values count as absent
      (drawing fills some in), and so does anything that is only about this screen (__*). */
-  var HASHED = {id:1, children:1, collapsed:1, at:1, by:1, clock:1, pk:1, pat:1, noteOut:1, treeKeep:1, title:1, notes:1, notesAt:1, notesSig:1, notesWas:1, notesBy:1, notesAsk:1, notesDone:1, kind:1, done:1,
+  var HASHED = {id:1, children:1, collapsed:1, at:1, by:1, clock:1, pk:1, pat:1, noteOut:1, metOps:1, treeKeep:1, title:1, notes:1, notesAt:1, notesSig:1, notesWas:1, notesBy:1, notesAsk:1, notesDone:1, kind:1, done:1,
     priority:1, date:1, time:1, endDate:1, block:1, duration:1, areaId:1, tags:1, reminder:1, style:1, fbIn:1, fbDur:1};
   function restOf(v, inner) {
     if (v == null || v === '' || v === false) return '';
@@ -21563,6 +21564,67 @@ function firstConnect(remote, rAt, lAt) {
     for (id in m) if (o[id] && (noteSig(o[id].node) !== noteSig(m[id].node) || String(o[id].node.notesHtml || '') !== String(m[id].node.notesHtml || ''))) { m[id].node.notesAt = Math.max(Number(m[id].node.notesAt) || 0, Number(o[id].node.notesAt) || 0); noteReplaced(m[id].node, noteSig(o[id].node)); window.__noteWritten(m[id].node); }
   };
 
+  /* CARD 208, 2027-01-02: counts made on two devices before they heard of each other were one field of the task, so the last save won and the
+     other count was gone. node.metOps remembers, for each unit and day, the last TYPED number and every + / - after it:
+     { 'calls|2027-01-02': { s: [time, number], d: { '<time>.<device>': +1 } } }. A merge keeps the newest typed number and adds all the
+     + and - made after it. metrics.log stays the number that is shown. A log that does not fit its metOps was written by an older build:
+     then that number counts as typed when the task was last edited. */
+  var metKnown = {};
+  function metNum(v) { return +(+v || 0).toFixed(2); }
+  function metCopy(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+  function metUnits(n) {
+    var out = {}, seen = {};
+    ((n && n.metrics && n.metrics.units) || []).forEach(function (u) { var k = String(u.unit); seen[k] = (seen[k] || 0) + 1; out[k + (seen[k] > 1 ? '#' + seen[k] : '')] = u; });
+    return out;
+  }
+  function metSum(o) { var t = o && o.s ? Number(o.s[1]) || 0 : 0, k; for (k in (o && o.d) || {}) t += Number(o.d[k]) || 0; return Math.max(0, metNum(t)); }
+  function metTime(k) { return parseInt(k, 36) || 0; }
+  function metOp(ops, key, v, at) { var o = ops && ops[key]; return !o ? { s: [0, v], d: {} } : metSum(o) === v ? { s: o.s || [0, 0], d: o.d || {} } : { s: [Number(at) || 1, v], d: {} }; }
+  function metLook(n) { var m = {}, u = metUnits(n), k, d; for (k in u) { m[k] = {}; for (d in u[k].log || {}) m[k][d] = metNum(u[k].log[d]); } return { log: m, ops: metCopy(n.metOps) || {}, at: n.at }; }
+  function metStamp(n, dev) {
+    var was = metKnown[n.id], u = metUnits(n), ops, hit = false, k, d, days;
+    if (!was) { if (n.metrics) metKnown[n.id] = metLook(n); return; }
+    ops = metCopy(was.ops);
+    for (k in u) {
+      days = Object.assign({}, was.log[k], u[k].log);
+      for (d in days) {
+        var b4 = metNum((was.log[k] || {})[d]), v = metNum((u[k].log || {})[d]), typed = window.__metTyped && window.__metTyped(u[k], d);
+        if (b4 === v) continue;
+        var o = metOp(ops, k + '|' + d, b4, was.at), t = Math.max(Date.now(), (Number(o.s[0]) || 0) + 1), q;
+        for (q in o.d) t = Math.max(t, metTime(q) + (typed ? 1 : 0));
+        if (typed) o = { s: [t, v], d: {} };
+        else { q = t.toString(36) + '.' + String(dev).slice(-5); o.d[q] = metNum((o.d[q] || 0) + v - b4); }
+        ops[k + '|' + d] = o; hit = true;
+      }
+    }
+    if (hit) for (k in ops) {      /* a count nobody touched for 45 days is one number again; a unit that was removed is forgotten */
+      var last = Number(ops[k].s && ops[k].s[0]) || 0, z; for (z in ops[k].d) last = Math.max(last, metTime(z));
+      if (!u[k.slice(0, k.lastIndexOf('|'))]) delete ops[k]; else if (Date.now() - last > 45 * 864e5 && Object.keys(ops[k].d || {}).length) ops[k] = { s: [last, metSum(ops[k])], d: {} };
+    }
+    if (Object.keys(ops).length) n.metOps = ops; else delete n.metOps;
+    metKnown[n.id] = metLook(n);
+  }
+  /* win = what the merge kept of the task; the counts of both are put together in it */
+  function metMerge(win, lose) {
+    var a = win && win.node, b = lose && lose.node; if (!a || !b || !a.metrics || !b.metrics || (!a.metOps && !b.metOps)) return win;
+    var A = metUnits(a), B = metUnits(b), ops = metCopy(a.metOps) || {}, met = null, k, d, q;
+    for (k in A) {
+      if (!B[k]) continue;
+      var days = Object.assign({}, A[k].log, B[k].log); for (q in Object.assign({}, a.metOps, b.metOps)) if (q.slice(0, q.lastIndexOf('|')) === k) days[q.slice(q.lastIndexOf('|') + 1)] = 1;
+      for (d in days) {
+        var key = k + '|' + d, va = metNum((A[k].log || {})[d]), vb = metNum((B[k].log || {})[d]); if (!(a.metOps && a.metOps[key]) && !(b.metOps && b.metOps[key])) continue;
+        var x = metOp(a.metOps, key, va, a.at), y = metOp(b.metOps, key, vb, b.at), o = { s: (Number(y.s[0]) || 0) > (Number(x.s[0]) || 0) ? y.s : x.s, d: {} };
+        [x.d, y.d].forEach(function (l) { for (var i in l) if (metTime(i) > (Number(o.s[0]) || 0)) o.d[i] = l[i]; });
+        ops[key] = o; var v = metSum(o); if (v === va) continue;
+        if (!met) met = metCopy(a.metrics);
+        var mu = metUnits({ metrics: met })[k]; mu.log = mu.log || {}; if (v) mu.log[d] = v; else delete mu.log[d];
+      }
+    }
+    var c = {}; for (q in a) c[q] = a[q];
+    c.metOps = ops; if (met) { c.metrics = met; c.at = Math.max(Number(a.at) || 0, Number(b.at) || 0) + 1; }
+    return { node: c, parentId: win.parentId, index: win.index, tomb: win.tomb };
+  }
+
   window.stampClocks = function () {
     var d = window.Store && window.Store.data, un = window.__undoing;      /* card 191: see timeOf() in the Undo module */
     if (!d) return;
@@ -21579,6 +21641,7 @@ function firstConnect(remote, rAt, lAt) {
         e.node.notesAt = un ? (Number(e.node.notesAt) || 0) + 1 : Date.now(); e.node.notesSig = ns; e.node.notesBy = dev;
       }
       notesKnown[id] = ns;
+      metStamp(e.node, dev);      /* card 208 */
       h = hashOf(e.node);
       /* 2026-09-15 - A MOVE IS A CHANGE TOO, BUT NOT AN EDIT.
          Indenting, outdenting or dragging a task never reached the other device: the content hash
@@ -21654,7 +21717,7 @@ function firstConnect(remote, rAt, lAt) {
     places = {}; placed = true;
     for (id in c.map) {
       if (!c.map.hasOwnProperty(id)) continue;
-      hashes[id] = hashOf(c.map[id].node); notesKnown[id] = noteSig(c.map[id].node);
+      hashes[id] = hashOf(c.map[id].node); notesKnown[id] = noteSig(c.map[id].node); if (c.map[id].node.metrics) metKnown[id] = metLook(c.map[id].node); else delete metKnown[id];
       if (!c.map[id].tomb) places[id] = placeOf(c.map[id]);
     }
     syncPrev = syncItems(d);
@@ -22165,7 +22228,7 @@ function firstConnect(remote, rAt, lAt) {
       if (!w) continue;
       if (!w.tomb && la && rb) {
         var contentSide = w;
-        w = keepBothNotes(w, (w === la) ? rb : la);
+        w = metMerge(keepBothNotes(w, (w === la) ? rb : la), (w === la) ? rb : la);
         w.prev = contentSide.prev;
         /* 2026-09-15: where a task sits is decided by the newer MOVE (pat), independently of which copy
            has the newer content (at) - see stampClocks. A tie keeps the content winner's place. */
@@ -30669,6 +30732,28 @@ if (r.freq === 'yearly') {
         }
         return false;
       }
+      /* card 208: a routine's counts, in words: "calls 3 -> 4", "calls (Jan 3) 3 -> 4" */
+      function metWords(x, y) {
+        var out = [], U = function (m) { var r = {}; ((m && m.units) || []).forEach(function (u) { r[u.unit] = u; }); return r; }, a1 = U(x), b1 = U(y), k, d;
+        function put(w, f, t) { out.push({ what: w, from: shown(f), to: shown(t) }); }
+        function day(i) { return i === window.todayISO() ? '' : ' (' + window.parseISO(i).toLocaleDateString([], { month: 'short', day: 'numeric' }) + ')'; }
+        for (k in b1) {
+          if (!a1[k]) { put('metrics', 'no ' + k, k); continue; }
+          if (!same(a1[k].goal, b1[k].goal)) put(k + ' goal', a1[k].goal || 0, b1[k].goal || 0);
+          var l = a1[k].log || {}, h = b1[k].log || {};
+          for (d in Object.assign({}, l, h)) if ((+l[d] || 0) !== (+h[d] || 0)) put(k + day(d), +l[d] || 0, +h[d] || 0);
+        }
+        for (k in a1) if (!b1[k]) put('metrics', k, 'no ' + k);
+        if (!!(x && x.on) !== !!(y && y.on)) put('metrics on the calendar', !!(x && x.on), !!(y && y.on));
+        if (x && y && x.look !== y.look) { var L = { bars: 'bars', dots: 'dots', nums: 'numbers' }; put('metrics look', L[x.look], L[y.look]); }
+        var p = (x && x.week) || {}, q = (y && y.week) || {};
+        if (!!p.on !== !!q.on) put('weekly result', !!p.on, !!q.on);
+        for (d in Object.assign({}, p.got, q.got)) if (((p.got || {})[d] || 0) !== ((q.got || {})[d] || 0)) put('weekly result', (p.got || {})[d] || 0, (q.got || {})[d] || 0);
+        if (x && y && (p.goal !== q.goal)) put('weekly goal', p.goal, q.goal);
+        if (x && y && (p.unit !== q.unit)) put('weekly unit', p.unit, q.unit);
+        if (x && y && (p.words !== q.words)) put('weekly words', p.words, q.words);
+        return out;
+      }
       var edits = [];
       for (i2 = 0; i2 < ca.length; i2++) {
         var was = ca[i2], now = idb[was.id];
@@ -30684,6 +30769,7 @@ if (r.freq === 'yearly') {
             to: shown(now[F.key], F.unit)
           });
         }
+        if (!same(was.metrics, now.metrics)) metWords(was.metrics, now.metrics).forEach(function (w) { w.who = now.title || was.title || 'Untitled'; edits.push(w); });
       }
       if (edits.length === 1) {
         var e1 = edits[0];
@@ -30891,7 +30977,7 @@ if (r.freq === 'yearly') {
      deleted again by the other device half a minute later, without even being in Deleted.
      An entry is now only WHAT CHANGED HERE. Undo takes that back in the planner as it is now; a value the other device has
      changed since is left alone. The save after it stamps and records it like any other edit, so it reaches the other device. */
-  var STAMP = { at: 1, clock: 1, by: 1, pk: 1, pat: 1, noteOut: 1, notesAt: 1, notesSig: 1, notesWas: 1, notesBy: 1, notesAsk: 1, notesDone: 1, updatedAt: 1 };
+  var STAMP = { at: 1, clock: 1, by: 1, pk: 1, pat: 1, noteOut: 1, metOps: 1, notesAt: 1, notesSig: 1, notesWas: 1, notesBy: 1, notesAsk: 1, notesDone: 1, updatedAt: 1 };
   var NOT_MINE = { tree: 1, sync: 1, clock: 1, deviceId: 1, version: 1, build: 1, updatedAt: 1, fbInMig: 1, treeKeepMig: 1, fbPairMend: 1 };
   function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
   function idOf(v) { var n = isObj(v) ? (isObj(v.node) ? v.node : v) : null; return n && n.id != null ? String(n.id) : null; }
@@ -55441,6 +55527,10 @@ window.plannerAttachNoteFind = function (bar, area) {
     b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); fn(b.getAttribute('aria-checked') !== 'true', b); });
     return b;
   }
+  /* card 208: a typed number is the total; + and - are added to what the other device counts (see metStamp) */
+  var typed = new WeakMap();
+  function type(u, iso) { var t = typed.get(u) || {}; t[iso] = 1; typed.set(u, t); }
+  window.__metTyped = function (u, iso) { var t = typed.get(u), y = !!(t && t[iso]); if (y) delete t[iso]; return y; };
   function pm(u, iso, done, ask) {
     var w = el('div', 'met-pm'), a = el('button', 'met-b', '−'), v = el('input', 'met-n'), s = el('span', 'met-of', 'of'), b = el('button', 'met-b plus', '+');
     v.type = 'number'; v.min = 0; v.step = 'any'; v.value = n(got(u, iso)); v.setAttribute('aria-label', u.unit + ' done');
@@ -55450,12 +55540,12 @@ window.plannerAttachNoteFind = function (bar, area) {
     b.onclick = function (e) { e.stopPropagation(); if (typing) return v.blur(); set(got(u, iso) + step(u)); };
     /* CARD 207: in the three-dots box the number is typed: click it, type, then the tick (the + while typing) or Enter. Esc takes it back. */
     var typing = false;
-    if (!ask) v.addEventListener('input', function () { set(num(v.value), true); });
+    if (!ask) v.addEventListener('input', function () { type(u, iso); set(num(v.value), true); });
     else {
       v.classList.add('ask');
       b.addEventListener('mousedown', function (e) { if (typing) e.preventDefault(); });
       v.addEventListener('focus', function () { typing = true; v.select(); b.textContent = '✓'; b.classList.add('ok'); b.setAttribute('aria-label', 'Submit ' + u.unit); });
-      v.addEventListener('blur', function () { if (!typing) return; typing = false; b.textContent = '+'; b.classList.remove('ok'); b.setAttribute('aria-label', 'Add ' + step(u) + ' ' + u.unit); if (v.value === '' || num(v.value) === got(u, iso)) v.value = n(got(u, iso)); else set(num(v.value)); });
+      v.addEventListener('blur', function () { if (!typing) return; typing = false; b.textContent = '+'; b.classList.remove('ok'); b.setAttribute('aria-label', 'Add ' + step(u) + ' ' + u.unit); if (v.value === '' || num(v.value) === got(u, iso)) v.value = n(got(u, iso)); else { type(u, iso); set(num(v.value)); } });
       v.addEventListener('keydown', function (e) { if (e.key !== 'Enter' && e.key !== 'Escape') return; e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') v.value = n(got(u, iso)); v.blur(); });
     }
     w.appendChild(a); w.appendChild(v); w.appendChild(s); w.appendChild(b); w.__of = s; return w;
@@ -55548,8 +55638,9 @@ window.plannerAttachNoteFind = function (bar, area) {
       if (now) { if (b4 && b4.on === out.on) out.on = now.on; out.units.forEach(function (u) {
         function by(z) { return ((z && z.units) || []).filter(function (q) { return q.unit === u.unit; })[0]; }
         var a = by(b4), c = by(now); if (!a || !c) return; u.log = u.log || {};
-        Object.keys(Object.assign({}, a.log, c.log)).forEach(function (d) { if ((a.log || {})[d] === u.log[d]) { if ((c.log || {})[d] === undefined) delete u.log[d]; else u.log[d] = c.log[d]; } }); }); }
+        Object.keys(Object.assign({}, a.log, c.log)).forEach(function (d) { var b0 = num((a.log || {})[d]), my = num(u.log[d]), th = num((c.log || {})[d]), t = typed.get(by(m)), v = b0 === my ? th : t && t[d] ? my : num(th + my - b0); if (v) u.log[d] = n(v); else delete u.log[d]; }); }); }
       if (!out.units.length) out.on = false;
+      out.units.forEach(function (u, i) { var t = typed.get(m.units[i]); if (t) { typed.set(u, t); typed.delete(m.units[i]); } });
       x.metrics = out; was = JSON.stringify(m); return true;
     };
     var subs = ea.querySelector('.ea-subs'); ea.insertBefore(sec, subs && subs.parentNode === ea ? subs.nextSibling : null);
