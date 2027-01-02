@@ -7980,7 +7980,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2027-01-02 03:56 TEST</span>
+    <span id="buildStamp">build 2027-01-02 05:08 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -55388,7 +55388,7 @@ window.plannerAttachNoteFind = function (bar, area) {
   function n(v) { return +(+v || 0).toFixed(2); }
   function got(u, iso) { return num(u.log && u.log[iso]); }
   function hit(u, iso) { return u.goal > 0 && got(u, iso) >= u.goal; }
-  function step(u) { return U[u.unit] ? U[u.unit][1] : u.goal >= 100 ? 10 : u.goal >= 20 ? 5 : 1; }
+  function step(u) { return U[u.unit] ? U[u.unit][1] : 1;   /* card 207: their own unit counts by one */ }
   function weekOf(iso) { var d = window.parseISO(iso); d.setDate(d.getDate() - d.getDay()); return window.isoOf(d); }
   function mine(nd) { return !!(nd.repeat || (nd.metrics && nd.metrics.units.length)); }
   function today() { return window.todayISO(); }
@@ -55441,14 +55441,23 @@ window.plannerAttachNoteFind = function (bar, area) {
     b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); fn(b.getAttribute('aria-checked') !== 'true', b); });
     return b;
   }
-  function pm(u, iso, done) {
+  function pm(u, iso, done, ask) {
     var w = el('div', 'met-pm'), a = el('button', 'met-b', '−'), v = el('input', 'met-n'), s = el('span', 'met-of', 'of'), b = el('button', 'met-b plus', '+');
     v.type = 'number'; v.min = 0; v.step = 'any'; v.value = n(got(u, iso)); v.setAttribute('aria-label', u.unit + ' done');
     a.setAttribute('aria-label', 'Take away ' + step(u) + ' ' + u.unit); b.setAttribute('aria-label', 'Add ' + step(u) + ' ' + u.unit);
     function set(x, typed) { u.log = u.log || {}; if (x) u.log[iso] = n(x); else delete u.log[iso]; if (!typed) v.value = n(x); done(); }
     a.onclick = function (e) { e.stopPropagation(); set(num(got(u, iso) - step(u))); };
-    b.onclick = function (e) { e.stopPropagation(); set(got(u, iso) + step(u)); };
-    v.addEventListener('input', function () { set(num(v.value), true); });
+    b.onclick = function (e) { e.stopPropagation(); if (typing) return v.blur(); set(got(u, iso) + step(u)); };
+    /* CARD 207: in the three-dots box the number is typed: click it, type, then the tick (the + while typing) or Enter. Esc takes it back. */
+    var typing = false;
+    if (!ask) v.addEventListener('input', function () { set(num(v.value), true); });
+    else {
+      v.classList.add('ask');
+      b.addEventListener('mousedown', function (e) { if (typing) e.preventDefault(); });
+      v.addEventListener('focus', function () { typing = true; v.select(); b.textContent = '✓'; b.classList.add('ok'); b.setAttribute('aria-label', 'Submit ' + u.unit); });
+      v.addEventListener('blur', function () { if (!typing) return; typing = false; b.textContent = '+'; b.classList.remove('ok'); b.setAttribute('aria-label', 'Add ' + step(u) + ' ' + u.unit); if (v.value === '' || num(v.value) === got(u, iso)) v.value = n(got(u, iso)); else set(num(v.value)); });
+      v.addEventListener('keydown', function (e) { if (e.key !== 'Enter' && e.key !== 'Escape') return; e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') v.value = n(got(u, iso)); v.blur(); });
+    }
     w.appendChild(a); w.appendChild(v); w.appendChild(s); w.appendChild(b); w.__of = s; return w;
   }
 
@@ -55460,7 +55469,7 @@ window.plannerAttachNoteFind = function (bar, area) {
     function commit() { window.Store.save(); paint(); }
     function rows() {
       logs.textContent = ''; var m = node(id) && node(id).metrics; if (!m || !m.on) return;
-      m.units.forEach(function (u) { var r = el('div', 'met-log'), p = pm(u, iso, commit); p.__of.textContent = '/ ' + n(u.goal); r.appendChild(el('span', '', u.unit)); r.appendChild(p); logs.appendChild(r); });
+      m.units.forEach(function (u) { var r = el('div', 'met-log'), p = pm(u, iso, commit, true); p.__of.remove(); r.appendChild(el('span', '', u.unit + ' · goal ' + n(u.goal))); r.appendChild(p); logs.appendChild(r); });
     }
     function fit() { if (menu.__fitDay) menu.__fitDay(); }
     row.appendChild(el('span', '', 'Show metrics'));
@@ -55552,7 +55561,7 @@ window.plannerAttachNoteFind = function (bar, area) {
       var ea = x.matches('.ea[data-edit-id]') ? x : x.querySelector('.ea[data-edit-id]'); if (ea) addToEdit(ea); }); });
   }).observe(document.body, { childList: true, subtree: true });
 
-  var css = '.met-head{cursor:pointer;min-height:52px;box-sizing:border-box}.met-sum{margin-left:auto;color:#6db3ff;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.met-head:after{content:"";flex:none;border:4px solid transparent;border-top-color:#6db3ff;margin:4px 0 0 10px}.met-head[aria-expanded=true]:after{transform:rotate(180deg);margin-top:-4px}.met-row .met-n.met-n{width:64px}' + '.tgevent.met-has{display:block !important}.met-has .tgevent-title{padding-right:18px}.met{width:100%;container-type:inline-size;font-size:13px;line-height:19px;font-weight:500;white-space:nowrap;pointer-events:none}.met-l{display:flex;align-items:center;gap:6px;overflow:hidden}.met-t{overflow:hidden;text-overflow:ellipsis}.met-w{overflow-wrap:normal;word-break:normal}.met b{font-weight:inherit}.met b.on,.met-l.hit{color:#6db3ff}.met-w{white-space:normal;line-height:17px}' +
+  var css = '.met-log .met-n.ask{flex:1;min-width:0;width:0;background:#16181c;border:1px solid #4d566b;border-radius:6px;cursor:text}.met-log .met-n.ask:focus{border-color:#4c9aff;outline:0}.met-b.plus.ok{background:#1f9d55;border-color:#1f9d55;color:#fff}' + '.met-head{cursor:pointer;min-height:52px;box-sizing:border-box}.met-sum{margin-left:auto;color:#6db3ff;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.met-head:after{content:"";flex:none;border:4px solid transparent;border-top-color:#6db3ff;margin:4px 0 0 10px}.met-head[aria-expanded=true]:after{transform:rotate(180deg);margin-top:-4px}.met-row .met-n.met-n{width:64px}' + '.tgevent.met-has{display:block !important}.met-has .tgevent-title{padding-right:18px}.met{width:100%;container-type:inline-size;font-size:13px;line-height:19px;font-weight:500;white-space:nowrap;pointer-events:none}.met-l{display:flex;align-items:center;gap:6px;overflow:hidden}.met-t{overflow:hidden;text-overflow:ellipsis}.met-w{overflow-wrap:normal;word-break:normal}.met b{font-weight:inherit}.met b.on,.met-l.hit{color:#6db3ff}.met-w{white-space:normal;line-height:17px}' +
   '.met-pips{display:inline-flex;gap:3px;flex:none;vertical-align:middle}.met-pips i{width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #717b8c}.met-pips i.f{background:#6db3ff;box-shadow:none}.met-pips i.p{background:linear-gradient(90deg,#6db3ff var(--p),transparent 0);box-shadow:inset 0 0 0 1.5px #6db3ff}.met-pips.bars{gap:2px}.met-pips.bars i{width:11px;height:8px;border-radius:2px}.met-pips.many{gap:2px}.met-pips.many i{width:7px;height:7px}.met-pips.bars.many i{width:6px;height:10px}' +
   '.met-tick{flex:none;display:flex}.met-tick svg{width:13px}.met-tick circle{fill:#6db3ff}.met-tick path{stroke:#15202d}' +
   '@container (max-width:190px){.met-l{flex-wrap:wrap;gap:0 4px;margin-bottom:3px;line-height:16px}.met-l .met-pips{order:3;width:100%;margin-right:2px}.met-l .met-pips.bars i{width:10px;height:5px}.met-l .met-t{max-width:calc(100% - 17px)}}' +
