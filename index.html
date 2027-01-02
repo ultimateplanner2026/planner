@@ -7908,7 +7908,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2027-01-01 21:16</span>
+    <span id="buildStamp">build 2027-01-01 22:09</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -11609,7 +11609,17 @@ window.renderHabits = function () {
     }
   };
 
-  Store.onChange(window.renderAll);
+  /* CARD 205, 2027-01-01 - "it feels like the task is flickering with movement". A save made while a task is open redraws the page behind
+     it once, when the task closes, not under it. Anything that calls renderAll itself still draws at once. */
+  var drawNow205 = window.renderAll, owed205 = null;
+  Store.onChange(function () {
+    if (!document.querySelector('.modal .ea')) return drawNow205();
+    if (owed205) return;
+    owed205 = setInterval(function () {
+      if (document.querySelector('.modal .ea')) return;
+      clearInterval(owed205); owed205 = null; drawNow205();
+    }, 150);
+  });
 
   function initSplitter() {
     var splitter = document.getElementById('splitter');
@@ -28252,7 +28262,8 @@ if (r.freq === 'yearly') {
        `if (!node.repeat) node.repeat = null` rewrote the key even when it was
        merely ABSENT, because undefined is falsy. Only fill it in when the key
        genuinely is not there, so opening a dialog is no longer an edit. */
-    if (!('repeat' in node)) node.repeat = null;
+    /* CARD 205, 2027-01-01: opening a task must write NOTHING. Filling in an absent `repeat` counted as an edit: the read that follows
+       an opening found a difference, saved it, uploaded it, and redrew the whole planner behind the open task. */
 
     var head = document.createElement('div');
     head.className = 'rep-head';
