@@ -7868,6 +7868,12 @@ body[data-newbranch="1"] #treeFilters{
 .actmenu-resched.actmenu-snooze .actmenu-chip { white-space: nowrap !important; }
 /* CARD 154 - the Snooze until panel inside the calendar menu; a double-tap on Snooze must not zoom a phone */
 .actmenu-snooze .actmenu-reschedlab { touch-action: manipulation; }
+/* CARD 201: the three-dots box, as narrow as its day. Snooze open = the class is off and the box is its usual size. */
+.actmenu.inday { min-width: 0 !important; box-sizing: border-box !important; padding: 4px !important; }
+.actmenu.inday .actmenu-resched { padding-left: 0 !important; padding-right: 0 !important; }
+.actmenu.inday .actmenu-item, .actmenu.inday .actmenu-reschedlab { padding-left: 8px !important; padding-right: 4px !important; box-sizing: border-box !important; max-width: 100% !important; }
+.actmenu.inday .actmenu-resched.open { display: block !important; }
+.actmenu.inday .actmenu-resched.open .actmenu-chips { display: flex !important; flex-direction: column !important; align-items: flex-start !important; padding: 0 0 4px 12px !important; margin: 0 !important; }
 .actmenu .actmenu-snoozepanel { margin: 4px 4px 6px; }
 /* CARD 142 - operator 2026-12-03: "only the undo button has [a scrolling bar on
    the top] ... make sure it matches the other buttons" -> "approve this fix, and
@@ -7976,7 +7982,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2027-01-01 14:29 TEST</span>
+    <span id="buildStamp">build 2027-01-01 19:46 TEST</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -16491,7 +16497,31 @@ function surfaceArrivals() {
      does not. One menu, one code path, told where it was opened from. */
   /* card 172: `sess` = a focus session's own Reschedule / Snooze actions ({today, tomorrow, pick, snooze}). The menu is
      then just those two lines, built by the same code below as a task's. */
-  function openMenu(id, x, y, fromTree, sess) {
+  /* CARD 201, operator 2027-01-01: "i clicked the 3 dots, I want the box to be inside that day not outside"; "regarding the
+     snooze, thats an exception it can expend". The day a calendar box sits in - null on a phone (one day fills it). */
+  function dayBoxOf(el) {
+    if (!el || window.innerWidth <= 700) return null;
+    for (var n = el.parentElement; n && n !== document.body; n = n.parentElement) if (n.dataset && n.dataset.iso) return n;
+    return null;
+  }
+  function keepInDay(menu, box) {
+    var c = box.getBoundingClientRect(), sx = window.scrollX, sy = window.scrollY, home = null;
+    var natural = menu.getBoundingClientRect().width, narrow = natural > c.width - 6;
+    menu.__fitDay = function () {
+      var grow = !!menu.querySelector('.actmenu-snooze.open'), was = parseFloat(menu.style.left) || 0;
+      menu.classList.toggle('inday', narrow && !grow);
+      menu.style.width = narrow && !grow ? Math.max(96, Math.floor(c.width - 6)) + 'px' : '';
+      menu.style.left = '0px';                         /* measured with room around it, or the edge squeezes it */
+      var r = menu.getBoundingClientRect(), l;
+      if (home === null) home = Math.max(c.left + 3, Math.min(was - sx, c.right - 3 - r.width));
+      l = home;
+      if (!grow) l = Math.max(c.left + 3, Math.min(l, c.right - 3 - r.width));
+      menu.style.left = Math.round(sx + Math.max(8, Math.min(l, window.innerWidth - (grow ? 8 : 0) - r.width))) + 'px';
+      if (r.bottom > window.innerHeight - 8) menu.style.top = Math.round(sy + Math.max(8, window.innerHeight - 8 - r.height)) + 'px';
+    };
+    menu.__fitDay();
+  }
+  function openMenu(id, x, y, fromTree, sess, dayEl) {
     closeMenus();
     var menu = document.createElement('div');
     menu.className = 'actmenu';
@@ -16596,6 +16626,7 @@ function surfaceArrivals() {
             e.stopPropagation();
             if (wrap.className.indexOf('open') === -1) {
               wrap.className = 'actmenu-resched open';   /* first press: show the chips */
+              if (menu.__fitDay) menu.__fitDay();   /* card 201 */
             } else {
               closeMenus();                              /* second press: the calendar */
               if (spec.open && spec.open.run) spec.open.run();
@@ -16642,6 +16673,7 @@ function surfaceArrivals() {
             /* the menu grows when the chips or the panel open - keep all of it on screen */
             var m = wrap.closest ? wrap.closest('.actmenu') : null;
             if (!m) return;
+            if (m.__fitDay) { m.__fitDay(); return; }   /* card 201 */
             var r = m.getBoundingClientRect();
             if (r.right > window.innerWidth - 8) m.style.left = Math.max(8, Math.round(window.innerWidth - r.width - 8)) + 'px';
             r = m.getBoundingClientRect();
@@ -16729,11 +16761,13 @@ function surfaceArrivals() {
     var r = menu.getBoundingClientRect();
     if (r.bottom > window.innerHeight) menu.style.top = Math.round(y - r.height) + 'px';
     if (r.right > window.innerWidth) menu.style.left = Math.round(window.innerWidth - r.width - 8) + 'px';
+    var day201 = dayBoxOf(dayEl);
+    if (day201) keepInDay(menu, day201);
   }
   /* card 172: a focus session's menu (Reschedule + Snooze) - opened by the button on its FOCUS strip */
-  window.__openSessionMenu = function (sess, x, y) {
+  window.__openSessionMenu = function (sess, x, y, el) {
     window.plannerMenuDate = null;
-    return openMenu(null, x, y, false, sess);
+    return openMenu(null, x, y, false, sess, el);
   };
   /* every caller of this is a tree row - the calendar calls openMenu directly */
   window.__openActMenu = function (id, x, y) {
@@ -16775,7 +16809,7 @@ function surfaceArrivals() {
             window.plannerMenuDate = iso ||
               (window.selectedDate || (window.todayISO ? window.todayISO() : null));
           })();
-          openMenu(el.dataset.nodeId, window.scrollX + r.left, window.scrollY + r.bottom + 4);
+          openMenu(el.dataset.nodeId, window.scrollX + r.left, window.scrollY + r.bottom + 4, false, null, el);
         });
       })(el, b);
       el.appendChild(b);
@@ -16812,7 +16846,7 @@ function surfaceArrivals() {
     var el = e.target.closest ? e.target.closest('.tgevent, .tgchip, .mchip') : null;
     if (!el || !el.dataset.nodeId) return;
     e.preventDefault();
-    openMenu(el.dataset.nodeId, e.pageX, e.pageY);
+    openMenu(el.dataset.nodeId, e.pageX, e.pageY, false, null, el);
   });
   document.addEventListener('click', function (e) {
     if (!(e.target.closest && e.target.closest('.actmenu'))) closeMenus();
@@ -31591,6 +31625,7 @@ if (r.freq === 'yearly') {
        Checked, not assumed: __menuSetFromTree(true) alone did nothing, because the
        observer never reads lastFromTree - it calls this. */
     if (window.__menuForceTree === true) return true;
+    if (menu.__fitDay) return false;   /* card 201: opened in a day - beside the list is not in the list */
     var tr = document.getElementById('treeRoot');
     var mr = menu.getBoundingClientRect();
     if (tr) {
@@ -42624,7 +42659,7 @@ body[data-fb="on"] .fb-band { display: block; }
       },
       snooze: function (hhmm) { snoozeSession(bl, iso, hhmm); },
       del: function () { askDeleteSession(bl, iso); }                              /* card 178 */
-    }, window.scrollX + r.left, window.scrollY + r.bottom + 4);
+    }, window.scrollX + r.left, window.scrollY + r.bottom + 4, btn);
   }
   window.__fbSessionMenu = { snoozed: sessionSnoozed, snooze: snoozeSession, reschedule: rescheduleSession };
 
@@ -50352,6 +50387,7 @@ aside#treePane { position: relative !important; padding-bottom: 60px !important;
         el.style.setProperty('top',  Math.round(top)  + 'px', 'important');
         el.style.setProperty('z-index', '2147483647', 'important');
         if (el.parentNode !== document.body) document.body.appendChild(el);
+        if (el.__fitDay) el.__fitDay();   /* card 201: the calendar's three-dots box stays inside its day */
         return;
       }
       /* no control recorded - fall through to centring rather than guessing */
