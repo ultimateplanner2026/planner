@@ -7908,7 +7908,7 @@ window.__rollHorizon = function () {
       </button>
       <span id="lblMonth" class="month-label">Month</span>
     </div>
-    <span id="buildStamp">build 2027-01-01 22:09</span>
+    <span id="buildStamp">build 2027-01-02 03:56</span>
     <div class="topbar-spacer"></div>
     <span id="syncPill" class="sync-pill" data-state="local" title="Sync status">Local</span>
     <!-- 2026-09-12: the operator asked for a bar that carries only what they use. The
@@ -55292,6 +55292,207 @@ window.plannerAttachNoteFind = function (bar, area) {
   window.__askNotes = { look: look, idle: function (ms) { IDLE = ms; }, later: function () { return later; },
     /* only the question is open: what the other device answers may come in */
     alone: function () { return showing && all('.modal-backdrop').length === 1; } };
+})();
+</script>
+<script>
+/* ===== ROUTINE METRICS =====
+   Optional per task. node.metrics = { on, look: 'bars'|'dots'|'nums',
+     units: [{ unit, goal, log: { 'YYYY-MM-DD': n } }],
+     week: { on, got: { '<first day of week>': n }, goal, unit, words } }
+   Three places: the calendar block, its three-dots menu (the switch: show it on the CALENDAR or not), and the Edit window,
+     where a routine always has its metrics, whatever the switch says. 2027-01-02, their words: "i just clicked don't show metrics on the
+     front page, but that only for the front page not inside the edit". Only for tasks that repeat, or that already have metrics. */
+(function () {
+  'use strict';
+  var G = { Business: { calls: [5, 1], messages: [10, 1], offers: [2, 1], listings: [3, 1], deals: [2, 1], bookings: [2, 1], viewings: [2, 1], posts: [1, 1], emails: [10, 1] },
+            Time: { minutes: [30, 5], hours: [2, 0.5] }, Money: { dollars: [500, 50] },
+            Health: { reps: [50, 10], sets: [4, 1], steps: [10000, 1000], miles: [3, 0.5], glasses: [8, 1] },
+            Learning: { pages: [20, 5], lessons: [1, 1], chapters: [1, 1] } };
+  var U = {}; Object.keys(G).forEach(function (g) { Object.assign(U, G[g]); });
+  var last = { id: null, iso: null };                       /* the task and day last pressed */
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === 'button') e.type = 'button'; return e; }
+  function node(id) { var f = id && window.findNode && window.findNode(id); return f && f.node; }
+  function num(v) { return Math.max(0, +v || 0); }
+  function n(v) { return +(+v || 0).toFixed(2); }
+  function got(u, iso) { return num(u.log && u.log[iso]); }
+  function hit(u, iso) { return u.goal > 0 && got(u, iso) >= u.goal; }
+  function step(u) { return U[u.unit] ? U[u.unit][1] : u.goal >= 100 ? 10 : u.goal >= 20 ? 5 : 1; }
+  function weekOf(iso) { var d = window.parseISO(iso); d.setDate(d.getDate() - d.getDay()); return window.isoOf(d); }
+  function mine(nd) { return !!(nd.repeat || (nd.metrics && nd.metrics.units.length)); }
+  function today() { return window.todayISO(); }
+  function dayName(iso) { return iso === today() ? 'today' : window.parseISO(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }); }
+  function fresh() { return { on: false, look: 'bars', units: [{ unit: 'minutes', goal: 30, log: {} }], week: { on: false, got: {}, goal: 60, unit: 'k', words: 'so far this week!' } }; }
+
+  /* ---- the small marks: one per count up to 10, else five that fill bit by bit ---- */
+  function pips(u, iso, look) {
+    var w = el('span', 'met-pips ' + look), c = u.goal > 0 && u.goal <= 10 && u.goal % 1 === 0 ? u.goal : 5, v = u.goal > 0 ? got(u, iso) / u.goal * c : 0, i, p, m;
+    if (c > 5) w.classList.add('many');
+    for (i = 0; i < c; i++) {
+      p = Math.max(0, Math.min(1, +(v - i).toFixed(4))); m = el('i', p === 1 ? 'f' : p ? 'p' : '');
+      if (p && p < 1) m.style.setProperty('--p', Math.round(25 + p * 55) + '%');
+      w.appendChild(m);
+    }
+    return w;
+  }
+  function tick() { var s = el('span', 'met-tick'); s.innerHTML = '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7"/><path d="M4 7.3l2.1 2.1L10 5.4" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'; return s; }
+
+  /* ---- 1. the calendar block ---- */
+  function paint() {
+    document.querySelectorAll('.tgevent[data-node-id]').forEach(function (b) {
+      var nd = node(b.dataset.nodeId), m = nd && nd.metrics, day = b.closest('[data-iso]'), iso = (day && day.dataset.iso) || window.selectedDate || today();
+      var old = b.querySelector('.met'), key = m && m.on ? iso + JSON.stringify(m) : '';
+      if (old && old.__key === key) return;
+      if (old) old.remove();
+      b.classList.toggle('met-has', !!key);
+      if (!key) return;
+      var box = el('div', 'met'); box.__key = key;
+      m.units.forEach(function (u) {
+        var r = el('div', 'met-l' + (hit(u, iso) ? ' hit' : '')), t = el('span', 'met-t'), g = el('b', got(u, iso) ? 'on' : '', n(got(u, iso)));
+        if (m.look !== 'nums') r.appendChild(pips(u, iso, m.look));
+        t.appendChild(g); t.appendChild(document.createTextNode('/' + n(u.goal) + ' ' + u.unit)); r.appendChild(t);
+        if (hit(u, iso)) r.appendChild(tick());
+        box.appendChild(r);
+      });
+      if (m.week && m.week.on) box.appendChild(el('div', 'met-w', n(num(m.week.got[weekOf(iso)])) + m.week.unit + ' / ' + n(m.week.goal) + m.week.unit + ' ' + m.week.words));
+      var ti = b.querySelector('.tgevent-title'); ti.parentNode.insertBefore(box, ti.nextSibling);
+    });
+  }
+  var due = 0;
+  function soon() { if (!due) due = requestAnimationFrame(function () { due = 0; paint(); }); }
+  ['tgFillColumn', 'renderAll', 'setTab'].forEach(function hook(k) {
+    var f = window[k]; if (typeof f !== 'function') return;
+    window[k] = Object.assign(function () { var r = f.apply(this, arguments); soon(); return r; }, f);
+  });
+
+  function toggle(on, fn, label) {
+    var b = el('button', 'met-sw'); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(!!on)); b.setAttribute('aria-label', label);
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); fn(b.getAttribute('aria-checked') !== 'true', b); });
+    return b;
+  }
+  function pm(u, iso, done) {
+    var w = el('div', 'met-pm'), a = el('button', 'met-b', '−'), v = el('input', 'met-n'), s = el('span', 'met-of', 'of'), b = el('button', 'met-b plus', '+');
+    v.type = 'number'; v.min = 0; v.step = 'any'; v.value = n(got(u, iso)); v.setAttribute('aria-label', u.unit + ' done');
+    a.setAttribute('aria-label', 'Take away ' + step(u) + ' ' + u.unit); b.setAttribute('aria-label', 'Add ' + step(u) + ' ' + u.unit);
+    function set(x, typed) { u.log = u.log || {}; if (x) u.log[iso] = n(x); else delete u.log[iso]; if (!typed) v.value = n(x); done(); }
+    a.onclick = function (e) { e.stopPropagation(); set(num(got(u, iso) - step(u))); };
+    b.onclick = function (e) { e.stopPropagation(); set(got(u, iso) + step(u)); };
+    v.addEventListener('input', function () { set(num(v.value), true); });
+    w.appendChild(a); w.appendChild(v); w.appendChild(s); w.appendChild(b); w.__of = s; return w;
+  }
+
+  /* ---- 2. the three-dots menu: one new line above Delete ---- */
+  function addToMenu(menu) {
+    if (menu.querySelector('.met-menu')) return;
+    var id = last.id, nd = node(id), iso = last.iso || today(); if (!nd || !mine(nd)) return;
+    var wrap = el('div', 'met-menu'), row = el('div', 'met-mrow'), logs = el('div', 'met-logs');
+    function commit() { window.Store.save(); paint(); }
+    function rows() {
+      logs.textContent = ''; var m = node(id) && node(id).metrics; if (!m || !m.on) return;
+      m.units.forEach(function (u) { var r = el('div', 'met-log'), p = pm(u, iso, commit); p.__of.textContent = '/ ' + n(u.goal); r.appendChild(el('span', '', u.unit)); r.appendChild(p); logs.appendChild(r); });
+    }
+    function fit() { if (menu.__fitDay) menu.__fitDay(); }
+    row.appendChild(el('span', '', 'Show metrics'));
+    row.appendChild(toggle(nd.metrics && nd.metrics.on, function (on, b) {
+      var x = node(id); if (!x) return; if (!x.metrics) x.metrics = fresh(); x.metrics.on = on; b.setAttribute('aria-checked', String(on)); if (on && !x.metrics.units.length) x.metrics.units = fresh().units; commit(); rows(); fit();
+    }, 'Show metrics'));
+    row.addEventListener('click', function (e) { if (e.target.closest('.met-sw')) return; e.stopPropagation(); row.querySelector('.met-sw').click(); });
+    wrap.appendChild(row); wrap.appendChild(logs); rows();
+    var seps = menu.querySelectorAll('.actmenu-sep'), del = menu.querySelector('.actmenu-item.danger'), at = del && del.previousElementSibling && del.previousElementSibling.classList.contains('actmenu-sep') ? del.previousElementSibling : del;
+    menu.insertBefore(wrap, at || null); if (seps.length || at) menu.insertBefore(el('div', 'actmenu-sep'), wrap);
+    if (menu.__fitDay) menu.__fitDay();
+  }
+
+  /* ---- 3. Edit Activity: nothing is kept until Save ---- */
+  function addToEdit(ea) {
+    if (ea.querySelector('.met-edit')) return;
+    var id = ea.getAttribute('data-edit-id'), nd = node(id); if (!nd || !mine(nd)) return;
+    var m = nd.metrics ? JSON.parse(JSON.stringify(nd.metrics)) : Object.assign(fresh(), { units: [] }), was = JSON.stringify(nd.metrics || null), iso = last.id === id && last.iso ? last.iso : today();
+    var sec = el('div', 'met-edit'), head = el('div', 'ea-row met-head'), body = el('div', 'met-body');
+    /* one line, opened by a click - 2027-01-02, their words: "it should be a line and only open when I click it" */
+    var sumr = el('span', 'met-sum'); head.appendChild(el('label', 'ea-label', 'Metrics')); head.appendChild(sumr);
+    head.tabIndex = 0; head.setAttribute('role', 'button'); body.style.display = 'none'; head.setAttribute('aria-expanded', 'false');
+    function flip(e) { e.preventDefault(); var o = body.style.display === 'none'; body.style.display = o ? '' : 'none'; head.setAttribute('aria-expanded', String(o)); if (o) body.scrollIntoView({ block: 'nearest' }); }
+    head.addEventListener('click', flip); head.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); flip(e); } });
+    function sum() { sumr.textContent = m.units.length ? m.units.map(function (u) { return n(got(u, iso)) + '/' + n(u.goal) + ' ' + u.unit; }).join(' · ') : '+ Add'; }
+    sec.appendChild(head); sec.appendChild(body);
+    function unitSel(u) {
+      var s = el('select', 'ea-input met-u'), o;
+      s.setAttribute('aria-label', u ? 'Unit' : 'Add another unit');
+      if (!u) { o = el('option', '', m.units.length ? 'Add another unit' : 'Add a unit'); o.value = ''; s.appendChild(o); }
+      else if (!U[u.unit]) s.appendChild(el('option', '', u.unit));
+      Object.keys(G).forEach(function (g) { var og = el('optgroup'); og.label = g; Object.keys(G[g]).forEach(function (k) { og.appendChild(el('option', '', k)); }); s.appendChild(og); });
+      var mo = el('optgroup'); mo.label = 'More'; o = el('option', '', 'Type your own…'); o.value = '*own'; mo.appendChild(o);
+      if (u) { o = el('option', '', 'Remove this unit'); o.value = '*del'; mo.appendChild(o); }
+      s.appendChild(mo); s.value = u ? u.unit : ''; return s;
+    }
+    function field(label, val, type, fn) { var l = el('label', 'met-f', label), i = el('input', 'ea-input'); i.type = type; if (type === 'number') { i.min = 0; i.step = 'any'; } i.value = val; i.addEventListener('input', function () { fn(type === 'number' ? num(i.value) : i.value); }); l.appendChild(i); return l; }
+    function own(u) { draw(); var r = body.querySelectorAll('.met-row')[m.units.indexOf(u)], i = el('input', 'ea-input met-u'); i.maxLength = 24; i.value = U[u.unit] ? '' : u.unit; i.placeholder = 'Your own unit'; r.replaceChild(i, r.firstChild);
+      i.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); i.blur(); } }); i.addEventListener('input', function () { if (i.value.trim()) u.unit = i.value.trim(); }); i.addEventListener('blur', draw); i.focus(); }
+    function draw() {
+      sum(); body.textContent = '';
+      var seg = el('div', 'met-seg');
+      [['bars', 'Bars'], ['dots', 'Dots'], ['nums', 'Numbers']].forEach(function (k) {
+        var b = el('button', m.look === k[0] ? 'on' : ''); b.setAttribute('aria-pressed', String(m.look === k[0]));
+        if (k[0] !== 'nums') b.appendChild(pips({ goal: 3, log: { x: 2 } }, 'x', k[0])); b.appendChild(document.createTextNode(k[1]));
+        b.onclick = function (e) { e.preventDefault(); m.look = k[0]; draw(); }; seg.appendChild(b);
+      });
+      if (m.units.length) { body.appendChild(seg); body.appendChild(el('div', 'met-day', 'Done ' + dayName(iso))); }
+      m.units.forEach(function (u) {
+        var r = el('div', 'met-row'), s = unitSel(u), p = pm(u, iso, sum), g = el('input', 'met-n goal');
+        g.type = 'number'; g.min = 0; g.step = 'any'; g.value = n(u.goal); g.setAttribute('aria-label', u.unit + ' goal'); g.addEventListener('input', function () { u.goal = num(g.value); sum(); }); p.insertBefore(g, p.lastChild);
+        s.addEventListener('change', function () {
+          if (s.value === '*own') return own(u); if (s.value === '*del') m.units.splice(m.units.indexOf(u), 1);
+          else { u.unit = s.value; if (!Object.keys(u.log || {}).length) u.goal = U[u.unit][0]; } draw(); });
+        r.appendChild(s); r.appendChild(p); body.appendChild(r);
+      });
+      var add = unitSel(null); add.addEventListener('change', function () { var u = { unit: 'units', goal: 1, log: {} }, v = add.value; if (!v) return; if (!m.units.length) m.on = true; m.units.push(u); if (v === '*own') return own(u); u.unit = v; u.goal = U[v][0]; draw(); }); body.appendChild(add);
+      if (!m.units.length) return;
+      var wr = el('div', 'met-wr'); wr.appendChild(el('span', '', 'Show weekly result')); wr.appendChild(toggle(m.week.on, function (on) { m.week.on = on; draw(); }, 'Show weekly result')); body.appendChild(wr);
+      if (m.week.on) { var f = el('div', 'met-fs'), wk = weekOf(iso);
+        f.appendChild(field('So far', n(num(m.week.got[wk])), 'number', function (v) { m.week.got[wk] = v; })); f.appendChild(field('Goal', n(m.week.goal), 'number', function (v) { m.week.goal = v; }));
+        f.appendChild(field('Unit', m.week.unit, 'text', function (v) { m.week.unit = v; })); f.appendChild(field('Words', m.week.words, 'text', function (v) { m.week.words = v; })); body.appendChild(f); }
+    }
+    draw();
+    /* only what was changed here is written: a count that came in from another device meanwhile stays */
+    sec.__commit = function () {
+      var x = node(id), b4 = JSON.parse(was); if (!x || JSON.stringify(m) === was || (!b4 && !m.units.length)) return;
+      var out = JSON.parse(JSON.stringify(m)), now = x.metrics;
+      if (now) { if (b4 && b4.on === out.on) out.on = now.on; out.units.forEach(function (u) {
+        function by(z) { return ((z && z.units) || []).filter(function (q) { return q.unit === u.unit; })[0]; }
+        var a = by(b4), c = by(now); if (!a || !c) return; u.log = u.log || {};
+        Object.keys(Object.assign({}, a.log, c.log)).forEach(function (d) { if ((a.log || {})[d] === u.log[d]) { if ((c.log || {})[d] === undefined) delete u.log[d]; else u.log[d] = c.log[d]; } }); }); }
+      if (!out.units.length) out.on = false;
+      x.metrics = out; was = JSON.stringify(m); return true;
+    };
+    var subs = ea.querySelector('.ea-subs'); ea.insertBefore(sec, subs && subs.parentNode === ea ? subs.nextSibling : null);
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.modal-footer .modal-btn-primary'), s = b && b.closest('.modal').querySelector('.met-edit');
+    /* kept only once Save really closed the window: a refused Save keeps nothing */
+    if (s && s.__commit) setTimeout(function () { if (!b.isConnected && s.__commit()) { window.Store.save(); paint(); } }, 0);
+  }, true);
+
+  function note(e) { var t = e.target.closest && e.target.closest('[data-node-id]'); if (!t) return; var d = t.closest('[data-iso]'); last = { id: t.dataset.nodeId, iso: (d && d.dataset.iso) || (t.closest('#dayView') && window.selectedDate) || null }; }
+  document.addEventListener('pointerdown', note, true); document.addEventListener('contextmenu', note, true);
+  new MutationObserver(function (rs) {
+    rs.forEach(function (r) { r.addedNodes.forEach(function (x) { if (x.nodeType !== 1) return;
+      var mn = x.matches('.actmenu') ? x : null; if (mn && mn.querySelector('.actmenu-item')) addToMenu(mn);
+      var ea = x.matches('.ea[data-edit-id]') ? x : x.querySelector('.ea[data-edit-id]'); if (ea) addToEdit(ea); }); });
+  }).observe(document.body, { childList: true, subtree: true });
+
+  var css = '.met-head{cursor:pointer;min-height:52px;box-sizing:border-box}.met-sum{margin-left:auto;color:#6db3ff;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.met-head:after{content:"";flex:none;border:4px solid transparent;border-top-color:#6db3ff;margin:4px 0 0 10px}.met-head[aria-expanded=true]:after{transform:rotate(180deg);margin-top:-4px}.met-row .met-n.met-n{width:64px}' + '.tgevent.met-has{display:block !important}.met-has .tgevent-title{padding-right:18px}.met{width:100%;container-type:inline-size;font-size:13px;line-height:19px;font-weight:500;white-space:nowrap;pointer-events:none}.met-l{display:flex;align-items:center;gap:6px;overflow:hidden}.met-t{overflow:hidden;text-overflow:ellipsis}.met-w{overflow-wrap:normal;word-break:normal}.met b{font-weight:inherit}.met b.on,.met-l.hit{color:#6db3ff}.met-w{white-space:normal;line-height:17px}' +
+  '.met-pips{display:inline-flex;gap:3px;flex:none;vertical-align:middle}.met-pips i{width:9px;height:9px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #717b8c}.met-pips i.f{background:#6db3ff;box-shadow:none}.met-pips i.p{background:linear-gradient(90deg,#6db3ff var(--p),transparent 0);box-shadow:inset 0 0 0 1.5px #6db3ff}.met-pips.bars{gap:2px}.met-pips.bars i{width:11px;height:8px;border-radius:2px}.met-pips.many{gap:2px}.met-pips.many i{width:7px;height:7px}.met-pips.bars.many i{width:6px;height:10px}' +
+  '.met-tick{flex:none;display:flex}.met-tick svg{width:13px}.met-tick circle{fill:#6db3ff}.met-tick path{stroke:#15202d}' +
+  '@container (max-width:190px){.met-l{flex-wrap:wrap;gap:0 4px;margin-bottom:3px;line-height:16px}.met-l .met-pips{order:3;width:100%;margin-right:2px}.met-l .met-pips.bars i{width:10px;height:5px}.met-l .met-t{max-width:calc(100% - 17px)}}' +
+      '@container (max-width:100px){.met-l .met-t{white-space:normal;overflow:visible}}' +
+  '.met-sw{flex:none;width:38px;height:22px;border:0;padding:0;border-radius:11px;cursor:pointer;background:radial-gradient(circle at 11px 11px,#c3cad6 7.5px,transparent 8px) #3b424e}.met-sw[aria-checked=true]{background:radial-gradient(circle at 27px 11px,#fff 7.5px,transparent 8px) #4c9aff}' +
+  '.met-mrow{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 12px;font-size:13px;color:var(--text);border-radius:6px;cursor:pointer}.met-mrow:hover{background:var(--surface-2)}.met-mrow span{white-space:nowrap}.inday .met-sw{width:32px;height:18px;background:radial-gradient(circle at 9px 9px,#c3cad6 6px,transparent 6.5px) #3b424e}.inday .met-sw[aria-checked=true]{background:radial-gradient(circle at 23px 9px,#fff 6px,transparent 6.5px) #4c9aff}.inday .met-mrow,.inday .met-log{padding-left:8px;padding-right:4px}.met-log{padding:2px 12px 6px;font-size:12px;color:var(--t-2)}' +
+  '.met-pm{display:flex;align-items:center;gap:4px;margin-top:2px}.met-b{width:28px;height:28px;padding:0;border:1px solid #4d566b;border-radius:6px;background:#242830;color:#e8eaed;font-size:16px;line-height:1;cursor:pointer;flex:none}.met-b.plus{background:#4c9aff;border-color:#4c9aff;color:#0d1a2b}.met-n{width:30px;height:28px;padding:0;border:0;background:none;color:#e8eaed;text-align:center;font:600 13px inherit;appearance:textfield;-moz-appearance:textfield}.met-n::-webkit-inner-spin-button{display:none}.met-of{color:var(--t-2);font-size:12px;white-space:nowrap}.met-log .met-pm{justify-content:space-between}.met-log .met-n{width:24px}' +
+  '.met-body{background:#24272e;border-radius:8px;padding:12px;margin-top:6px;display:grid;gap:8px}.met-seg{display:flex;border:1px solid #3a414d;border-radius:7px}.met-seg button{flex:1;height:36px;border:0;background:none;color:#9aa0a8;font:600 13px inherit;border-radius:6px;cursor:pointer;display:flex;gap:7px;align-items:center;justify-content:center}.met-seg button.on{background:#333844;color:#e8eaed;box-shadow:inset 0 -2px #4c9aff}.met-day{font-size:12px;color:#9aa0a8;text-align:right}' +
+  '.met-row{display:flex;gap:8px;align-items:center}.met-body .ea-input{width:100% !important;min-width:0 !important;max-width:none !important;box-sizing:border-box;text-align:left !important;text-align-last:left;height:36px}.met-body .met-u{flex:1}.met-row .met-pm{margin:0}.met-row .met-b{width:36px;height:36px}.met-row .met-n{width:44px;height:36px}.met-wr{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#c5cad3;padding-top:4px}.met-fs{display:grid;grid-template-columns:64px 64px 52px minmax(0,1fr);gap:8px}.met-f{font-size:12px;color:#9aa0a8}.met-f .ea-input{margin-top:3px;display:block;padding:7px 8px !important}' +
+  '@media (max-width:560px){.met-row{flex-wrap:wrap}.met-body .met-row .met-u{flex:1 0 100%}.met-row .met-pm{width:100%;justify-content:space-between}.met-fs{grid-template-columns:repeat(3,minmax(0,1fr))}.met-fs .met-f:last-child{grid-column:1/-1}}';
+  var st = el('style'); st.textContent = css; document.head.appendChild(st);
+  window.__metrics = { paint: paint }; soon(); setTimeout(paint, 900);
 })();
 </script>
 </body>
